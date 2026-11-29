@@ -31,11 +31,15 @@ class DroneApp {
     this.quizSelectedUnitId = 'unit1';
     this.quizAnswers = {};
     this.quizSubmitted = false;
+    this.unlockedQuizIndex = 0;
+    this.simulatorDirectMode = this.detectSimulatorDirectMode();
     this.courseProgress = this.loadCourseProgress();
     this.courseQuizAnswers = {};
     this.courseQuizSubmitted = false;
+    this.courseQuizIndex = 0;
     this.courseLastScore = null;
     this.courseReviewUnitIdx = null;
+    this._kahootAutoTimer = null;
     this.savedScores = this.loadSavedScores();
     this.evalRecords = this.loadEvalRecords();
     this.studentProfile = this.loadStudentProfile();
@@ -106,6 +110,31 @@ class DroneApp {
     this.syncAggregateScoresFromCourse();
     this.updateAssemblyUI();
     this.showScreen('home');
+  }
+
+  detectSimulatorDirectMode() {
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      const modeParam = (params.get('mode') || '').trim().toLowerCase();
+      const freeParam = (params.get('simulator') || params.get('freeplay') || '').trim().toLowerCase();
+      const hash = (window.location.hash || '').trim().toLowerCase();
+      const pathLower = (window.location.pathname || '').replace(/\/+$/, '').toLowerCase();
+      return (
+        modeParam === 'simulator' ||
+        modeParam === 'freeplay' ||
+        freeParam === '1' ||
+        freeParam === 'true' ||
+        hash === '#simulator' ||
+        hash === '#/simulator' ||
+        pathLower.endsWith('/simulator')
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  isFreePlayUnlocked() {
+    return Boolean(this.simulatorDirectMode || (this.courseProgress && this.courseProgress.courseCompleted));
   }
 
   loadPaintConfig() {
@@ -443,7 +472,8 @@ class DroneApp {
   showScreen(screenId) {
     // HARD GATE: Mandatory 5-unit guided course must be passed before accessing ANY game mode!
     // Before passing all 5 units, allow ONLY the centered Welcome Landing ('home') and the Mandatory Course ('course').
-    const isCourseLocked = !this.courseProgress || !this.courseProgress.courseCompleted;
+    // Exception: Direct /Simulator URL (?mode=simulator) unlocks Free-Play immediately without modifying student localStorage.
+    const isCourseLocked = !this.isFreePlayUnlocked();
     if (isCourseLocked && screenId !== 'course' && screenId !== 'home') {
       this.showStageToast('🔒 กรุณาเรียนและสอบหลังเรียนผ่านครบทั้ง 5 หน่วย (≥ 7/10) ก่อนเข้าสู่เกม');
       screenId = 'course';
@@ -554,7 +584,7 @@ class DroneApp {
     const btnHomeLaw = document.getElementById('btn-home-thai-law');
     if (btnHomeLaw) {
       btnHomeLaw.addEventListener('click', () => {
-        if (!this.courseProgress || !this.courseProgress.courseCompleted) return;
+        if (!this.isFreePlayUnlocked()) return;
         this.activeUnitId = 'unit5';
         this.showScreen('lessons');
       });
@@ -838,32 +868,61 @@ class DroneApp {
     const btnQuizEval = document.getElementById('btn-quiz-eval');
     if (btnQuizPre) {
       btnQuizPre.addEventListener('click', () => {
+        this.clearKahootTimer();
         this.quizMode = 'pre';
         this.quizAnswers = {};
         this.quizSubmitted = false;
+        this.unlockedQuizIndex = 0;
         this.renderQuizScreen();
       });
     }
     if (btnQuizPost) {
       btnQuizPost.addEventListener('click', () => {
+        this.clearKahootTimer();
         this.quizMode = 'post';
         this.quizAnswers = {};
         this.quizSubmitted = false;
+        this.unlockedQuizIndex = 0;
         this.renderQuizScreen();
       });
     }
     if (btnQuizComp) {
       btnQuizComp.addEventListener('click', () => {
+        this.clearKahootTimer();
         this.quizMode = 'compare';
         this.renderQuizScreen();
       });
     }
     if (btnQuizEval) {
       btnQuizEval.addEventListener('click', () => {
+        this.clearKahootTimer();
         this.quizMode = 'eval';
         this.renderQuizScreen();
       });
     }
+
+    // Keyboard shortcuts (1-4 to pick ก-ง, Left/Right arrows to navigate) during Kahoot Quiz
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      const onCourseQuiz = this.currentScreen === 'course' && !this.courseQuizSubmitted
+        && this.courseProgress && (this.courseProgress.currentStage === 'pre' || this.courseProgress.currentStage === 'post')
+        && this.courseReviewUnitIdx === null && !this.courseProgress.courseCompleted;
+      const onUnlockedQuiz = this.currentScreen === 'quiz' && !this.quizSubmitted
+        && (this.quizMode === 'pre' || this.quizMode === 'post');
+      if (!onCourseQuiz && !onUnlockedQuiz) return;
+
+      if (e.key >= '1' && e.key <= '4') {
+        const idx = parseInt(e.key, 10) - 1;
+        const tile = document.querySelector(`#screen-${this.currentScreen} .kahoot-tile[data-oidx="${idx}"]`);
+        if (tile) tile.click();
+      } else if (e.key === 'ArrowLeft') {
+        const prevBtn = document.querySelector(`#screen-${this.currentScreen} .kahoot-prev-btn`);
+        if (prevBtn && !prevBtn.disabled) prevBtn.click();
+      } else if (e.key === 'ArrowRight') {
+        const nextBtn = document.querySelector(`#screen-${this.currentScreen} .kahoot-next-btn`);
+        if (nextBtn) nextBtn.click();
+      }
+    });
 
     // Home Profile Modal & Sound Toggle & Live Gamepad Detector
     const btnHomeProfile = document.getElementById('btn-home-profile');
@@ -934,7 +993,7 @@ class DroneApp {
   }
 
   launchFreeFlightSafe() {
-    if (!this.courseProgress || !this.courseProgress.courseCompleted) {
+    if (!this.isFreePlayUnlocked()) {
       this.showScreen('course');
       return;
     }
@@ -1690,10 +1749,252 @@ class DroneApp {
     this.saveScores();
   }
 
+  clearKahootTimer() {
+    if (this._kahootAutoTimer) {
+      clearTimeout(this._kahootAutoTimer);
+      this._kahootAutoTimer = null;
+    }
+  }
+
+  /**
+   * Reusable Kahoot-Style One-Question-at-a-Time Quiz Arena
+   * Shows 1 crisp question + 4 iconic geometric color tiles (▲ Red, ◆ Blue, ● Amber, ■ Green)
+   * Auto-advances cleanly on pick, allows stepping back via 1..10 dots or Prev/Next, and validates before submit!
+   */
+  renderKahootQuizArena(container, cfg) {
+    const {
+      questions,
+      answers,
+      currentIndex,
+      setIndex,
+      unitNum,
+      modeLabel,
+      isPostMode,
+      submitButtonId,
+      submitLabel,
+      reviewActionLabel,
+      onReviewAction,
+      onSubmit,
+      onReRender
+    } = cfg;
+    const total = questions.length;
+    if (!total) return;
+
+    const safeIdx = Math.max(0, Math.min(total - 1, currentIndex || 0));
+    const q = questions[safeIdx];
+    const chosen = answers[q.id];
+    const answeredCount = questions.filter(qq => answers[qq.id] !== undefined).length;
+    const allAnswered = answeredCount === total;
+    const progressPct = Math.round(((safeIdx + 1) / total) * 100);
+    const shapes = ['▲', '◆', '●', '■'];
+    const letters = ['ก', 'ข', 'ค', 'ง'];
+
+    const arena = document.createElement('div');
+    arena.className = `kahoot-arena ${isPostMode ? 'post-mode' : ''}`;
+
+    const tilesHtml = q.options.map((optText, oIdx) => {
+      let stateCls = '';
+      if (chosen !== undefined) {
+        stateCls = chosen === oIdx ? 'picked' : 'dimmed';
+      }
+      return `
+        <button type="button" class="kahoot-tile tile-${oIdx} ${stateCls}" data-qid="${q.id}" data-oidx="${oIdx}">
+          <span class="kahoot-shape-badge" aria-hidden="true">
+            <span class="kahoot-shape-icon">${shapes[oIdx]}</span>
+            <span class="kahoot-shape-letter">${letters[oIdx]}</span>
+          </span>
+          <span class="kahoot-tile-text">${optText}</span>
+          <span class="kahoot-picked-mark" aria-hidden="true">✓</span>
+        </button>
+      `;
+    }).join('');
+
+    const dotsHtml = questions.map((qq, i) => {
+      const isAns = answers[qq.id] !== undefined;
+      const isCur = i === safeIdx;
+      return `<button type="button" class="kahoot-dot-btn ${isAns ? 'answered' : ''} ${isCur ? 'current' : ''}" data-qidx="${i}" title="ไปยังข้อที่ ${i + 1}">${i + 1}</button>`;
+    }).join('');
+
+    const isLast = safeIdx === total - 1;
+    const rightActionHtml = isLast || allAnswered
+      ? `<button type="button" class="kahoot-nav-btn ${allAnswered ? 'ready-submit' : 'primary'}" id="${submitButtonId}">${submitLabel}</button>`
+      : `<button type="button" class="kahoot-nav-btn primary kahoot-next-btn">ข้อถัดไป →</button>`;
+
+    const quickNextHtml = (!isLast && allAnswered)
+      ? `<button type="button" class="kahoot-nav-btn kahoot-next-btn">ข้อถัดไป →</button>`
+      : '';
+
+    arena.innerHTML = `
+      <div class="kahoot-hud-bar">
+        <span class="kahoot-q-counter">ข้อที่ ${safeIdx + 1} / ${total}</span>
+        <div class="kahoot-progress-track" aria-label="ความคืบหน้าข้อสอบ">
+          <div class="kahoot-progress-fill" style="width:${progressPct}%"></div>
+        </div>
+        <span class="kahoot-answered-pill" id="kahoot-answered-pill">ตอบแล้ว ${answeredCount} / ${total} ข้อ</span>
+        ${reviewActionLabel ? `<button type="button" class="kahoot-review-inline-btn" id="btn-course-review-lesson">${reviewActionLabel}</button>` : ''}
+      </div>
+
+      <div class="kahoot-question-stage">
+        <span class="kahoot-question-kicker">${unitNum} · ${modeLabel}</span>
+        <h3 class="kahoot-question-text">ข้อ ${safeIdx + 1}. ${q.question}</h3>
+        <p class="kahoot-hint-line" id="kahoot-hint-line">${
+          chosen !== undefined
+            ? `✓ เลือกคำตอบข้อ ${letters[chosen]} แล้ว — เปลี่ยนคำตอบได้ หรือกด${isLast ? 'ส่งคำตอบด้านล่าง' : 'ข้อถัดไป'}`
+            : 'แตะเลือกการ์ดคำตอบที่ถูกต้องด้านล่าง (1 ข้อจาก 4 ตัวเลือก)'
+        }</p>
+      </div>
+
+      <div class="kahoot-tiles-grid">${tilesHtml}</div>
+
+      <div class="kahoot-nav-bar">
+        <button type="button" class="kahoot-nav-btn kahoot-prev-btn" ${safeIdx === 0 ? 'disabled' : ''}>← ข้อก่อนหน้า</button>
+        <div class="kahoot-dots-row">${dotsHtml}</div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          ${quickNextHtml}
+          ${rightActionHtml}
+        </div>
+      </div>
+
+      <div class="kahoot-kbd-tip">
+        เคล็ดลับ: กดปุ่มตัวเลข <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> เพื่อเลือกคำตอบ ก–ง และ <kbd>←</kbd> <kbd>→</kbd> เพื่อเปลี่ยนข้อได้ทันที
+      </div>
+    `;
+
+    // Wire 4 Kahoot color tiles
+    arena.querySelectorAll('.kahoot-tile').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.clearKahootTimer();
+        const oIdx = parseInt(btn.dataset.oidx, 10);
+        const wasAlreadyAnswered = answers[q.id] !== undefined;
+        answers[q.id] = oIdx;
+
+        // Play crisp tactile sound chime!
+        if (typeof this.playInstallChime === 'function') {
+          this.playInstallChime(false, 620 + oIdx * 70);
+        }
+
+        // Immediate visual highlight on clicked tile
+        arena.querySelectorAll('.kahoot-tile').forEach(t => {
+          const tIdx = parseInt(t.dataset.oidx, 10);
+          t.classList.toggle('picked', tIdx === oIdx);
+          t.classList.toggle('dimmed', tIdx !== oIdx);
+        });
+
+        const doneNow = questions.filter(qq => answers[qq.id] !== undefined).length;
+        const pill = arena.querySelector('#kahoot-answered-pill');
+        if (pill) pill.innerText = `ตอบแล้ว ${doneNow} / ${total} ข้อ`;
+
+        const hintEl = arena.querySelector('#kahoot-hint-line');
+        if (hintEl) {
+          hintEl.className = 'kahoot-hint-line';
+          hintEl.innerText = `✓ เลือกคำตอบข้อ ${letters[oIdx]} แล้ว${safeIdx < total - 1 ? ' · กำลังไปข้อถัดไป...' : ' · กดปุ่มส่งคำตอบด้านล่างเพื่อดูคะแนน!'}`;
+        }
+
+        // Update dot state immediately
+        const curDot = arena.querySelector(`.kahoot-dot-btn[data-qidx="${safeIdx}"]`);
+        if (curDot) curDot.classList.add('answered');
+
+        // Smooth Kahoot auto-advance to next question when not on last question!
+        if (safeIdx < total - 1 && !wasAlreadyAnswered) {
+          this._kahootAutoTimer = setTimeout(() => {
+            this._kahootAutoTimer = null;
+            setIndex(safeIdx + 1);
+            onReRender();
+          }, 420);
+        } else {
+          // Re-render right away on last question or revision so Submit button updates to green Ready!
+          this._kahootAutoTimer = setTimeout(() => {
+            this._kahootAutoTimer = null;
+            onReRender();
+          }, 160);
+        }
+      });
+    });
+
+    // Wire Prev / Next / Dot Jump
+    const prevBtn = arena.querySelector('.kahoot-prev-btn');
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        if (safeIdx <= 0) return;
+        this.clearKahootTimer();
+        setIndex(safeIdx - 1);
+        onReRender();
+      });
+    }
+    arena.querySelectorAll('.kahoot-next-btn').forEach(nb => {
+      nb.addEventListener('click', () => {
+        if (safeIdx >= total - 1) return;
+        this.clearKahootTimer();
+        setIndex(safeIdx + 1);
+        onReRender();
+      });
+    });
+    arena.querySelectorAll('.kahoot-dot-btn').forEach(dot => {
+      dot.addEventListener('click', () => {
+        this.clearKahootTimer();
+        setIndex(parseInt(dot.dataset.qidx, 10));
+        onReRender();
+      });
+    });
+
+    // Wire Submit button (jumps to first unanswered question if incomplete!)
+    const submitBtn = arena.querySelector(`#${submitButtonId}`);
+    if (submitBtn) {
+      submitBtn.addEventListener('click', () => {
+        this.clearKahootTimer();
+        const unansweredIdx = questions.findIndex(qq => answers[qq.id] === undefined);
+        if (unansweredIdx !== -1) {
+          if (unansweredIdx !== safeIdx) {
+            setIndex(unansweredIdx);
+            onReRender();
+            const newHint = container.querySelector('#kahoot-hint-line');
+            if (newHint) {
+              newHint.className = 'kahoot-hint-line warn';
+              newHint.innerText = `⚠️ ข้อที่ ${unansweredIdx + 1} ยังไม่ได้ตอบ กรุณาเลือกคำตอบให้ครบทั้ง ${total} ข้อก่อนส่ง`;
+            }
+          } else {
+            const curHint = arena.querySelector('#kahoot-hint-line');
+            if (curHint) {
+              curHint.className = 'kahoot-hint-line warn';
+              curHint.innerText = `⚠️ กรุณาเลือกคำตอบข้อที่ ${safeIdx + 1} ให้ครบทั้ง ${total} ข้อก่อนส่งคำตอบ`;
+            }
+          }
+          return;
+        }
+        onSubmit();
+      });
+    }
+
+    // Optional inline review-lesson button inside Kahoot HUD bar
+    const reviewBtn = arena.querySelector('#btn-course-review-lesson');
+    if (reviewBtn && typeof onReviewAction === 'function') {
+      reviewBtn.addEventListener('click', () => {
+        this.clearKahootTimer();
+        onReviewAction();
+      });
+    }
+
+    container.appendChild(arena);
+  }
+
   resetMandatoryCourse() {
+    this.clearKahootTimer();
+    this.simulatorDirectMode = false;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('mode') || url.searchParams.has('simulator') || url.searchParams.has('freeplay')) {
+        url.searchParams.delete('mode');
+        url.searchParams.delete('simulator');
+        url.searchParams.delete('freeplay');
+        window.history.replaceState({}, '', url.pathname + url.search);
+      }
+    } catch {
+      // ignore history errors
+    }
     this.courseProgress = this.createDefaultCourseProgress();
     this.courseQuizAnswers = {};
     this.courseQuizSubmitted = false;
+    this.courseQuizIndex = 0;
     this.courseLastScore = null;
     this.courseReviewUnitIdx = null;
     this.savedScores = { pre: null, post: null };
@@ -1771,14 +2072,27 @@ class DroneApp {
 
   updateHomeDashboard() {
     // 0. Toggle Pre-Learning Centered Welcome Gate vs Full Unlocked Free-Play Dashboard
-    const isLocked = !this.courseProgress || !this.courseProgress.courseCompleted;
+    const isLocked = !this.isFreePlayUnlocked();
+    const isDirectBypass = Boolean(this.simulatorDirectMode && !(this.courseProgress && this.courseProgress.courseCompleted));
     const homeRoot = document.getElementById('home-screen-root');
     if (homeRoot) {
       homeRoot.classList.toggle('home-locked-welcome', isLocked);
     }
     const freePill = document.getElementById('home-free-pill');
     if (freePill) {
-      freePill.innerText = isLocked ? 'หลักสูตรบังคับ 5 หน่วย' : 'เล่นฟรี · ไม่ต้องติดตั้ง';
+      freePill.innerText = isLocked
+        ? 'หลักสูตรบังคับ 5 หน่วย'
+        : (isDirectBypass ? 'โหมด Simulator · เล่นอิสระ' : 'เล่นฟรี · ไม่ต้องติดตั้ง');
+    }
+    const modeLabel = document.getElementById('home-mode-label');
+    if (modeLabel) {
+      modeLabel.innerText = isDirectBypass
+        ? 'โหมด Simulator (เล่นอิสระ)'
+        : 'โหมดการใช้งานอิสระ (ปลดล็อกแล้ว)';
+    }
+    const lessonsTag = document.getElementById('home-lessons-tag');
+    if (lessonsTag) {
+      lessonsTag.innerText = isDirectBypass ? '🔓 เปิดดูเนื้อหาได้ทันที' : '✓ ผ่านครบ 5 หน่วย';
     }
     const btnHomeLaw = document.getElementById('btn-home-thai-law');
     if (btnHomeLaw) {
@@ -1825,7 +2139,11 @@ class DroneApp {
       const passedCount = (typeof LEARNING_UNITS !== 'undefined' && this.courseProgress)
         ? LEARNING_UNITS.filter(u => this.courseProgress.units[u.id]?.postPassed).length
         : 0;
-      progLessons.innerText = `ผ่าน ${passedCount}/5 หน่วย · Pre-test: ${preTxt} · Post-test: ${postTxt}`;
+      if (isDirectBypass && passedCount === 0 && this.savedScores.pre === null && this.savedScores.post === null) {
+        progLessons.innerText = 'เปิดดูบทเรียน 5 หน่วยและแบบทดสอบ Kahoot ได้ทันที (โหมด Simulator)';
+      } else {
+        progLessons.innerText = `ผ่าน ${passedCount}/5 หน่วย · Pre-test: ${preTxt} · Post-test: ${postTxt}`;
+      }
     }
 
     // 3. Assembly progress & live 3D telemetry chips
@@ -1945,7 +2263,7 @@ class DroneApp {
           <div class="lesson-part-choice">${selectedOpt ? selectedOpt.name : '— ชิ้นส่วนหลัก —'}</div>
           <div class="lesson-part-text">
             <div>${partDef.lesson}</div>
-            ${selectedOpt ? `<div style="margin-top:6px; color:#93c5fd; font-size:12.5px;"><b>ตัวอย่างรุ่นในชุดปัจจุบัน (${selectedOpt.name}):</b> ${selectedOpt.lesson}</div>` : ''}
+            ${selectedOpt ? `<div class="lesson-part-example"><b>ตัวอย่างรุ่นในชุดปัจจุบัน (${selectedOpt.name}):</b> ${selectedOpt.lesson}</div>` : ''}
           </div>
         `;
         listTarget.appendChild(row);
@@ -1956,7 +2274,70 @@ class DroneApp {
 
     if (partsRowsEl) partsRowsEl.style.display = 'none';
 
-    // Illustrated Visual Figures (Generated with Figma & paired with crisp Thai captions/legends)
+    const buildInlineFigureHTML = (fig, isWide = false) => {
+      const legendsHtml = fig.legends
+        ? `<div class="lesson-fig-legends">${fig.legends.map(l => `
+            <span class="lesson-fig-legend-item">
+              <i style="background:${l.color};"></i>
+              <span>${l.text}</span>
+            </span>
+          `).join('')}</div>`
+        : '';
+      const creditHtml = fig.credit ? `<span class="section-fig-credit">${fig.credit}</span>` : '';
+      const classes = ['section-inline-figure'];
+      if (isWide || fig.wide) classes.push('wide-figure');
+      if (fig.fit === 'contain') classes.push('fit-contain');
+      return `
+        <figure class="${classes.join(' ')}">
+          <div class="section-fig-media">
+            <img src="${fig.src}" alt="${fig.title}" loading="eager" />
+            ${fig.badge ? `<span class="lesson-fig-badge">${fig.badge}</span>` : ''}
+          </div>
+          <figcaption class="section-fig-caption">
+            <h5>${fig.title}</h5>
+            <p>${fig.caption}</p>
+            ${legendsHtml}
+            ${creditHtml}
+          </figcaption>
+        </figure>
+      `;
+    };
+
+    const appendSections = (secList) => {
+      if (!secList || !secList.length) return;
+      secList.forEach(sec => {
+        const card = document.createElement('div');
+        card.className = 'unit-section-card';
+        const bodyHtml = sec.body ? `<p>${sec.body}</p>` : '';
+        const bulletsHtml = sec.bullets ? `<ul>${sec.bullets.map(b => `<li>${b}</li>`).join('')}</ul>` : '';
+        const calloutHtml = sec.callout ? `<div class="section-callout-box">${sec.callout}</div>` : '';
+
+        let inner = `<h4>${sec.heading}</h4>`;
+        if (sec.figure && sec.figure.wide) {
+          inner += bodyHtml + buildInlineFigureHTML(sec.figure, true) + bulletsHtml + calloutHtml;
+        } else if (sec.figure) {
+          inner += `
+            <div class="section-split-layout">
+              <div class="section-text-col">${bodyHtml}${bulletsHtml}${calloutHtml}</div>
+              <div class="section-figure-col">${buildInlineFigureHTML(sec.figure, false)}</div>
+            </div>
+          `;
+        } else if (sec.figures && sec.figures.length > 0) {
+          inner += `
+            ${bodyHtml}${bulletsHtml}${calloutHtml}
+            <div class="section-figures-row">
+              ${sec.figures.map(f => buildInlineFigureHTML(f, false)).join('')}
+            </div>
+          `;
+        } else {
+          inner += bodyHtml + bulletsHtml + calloutHtml;
+        }
+        card.innerHTML = inner;
+        bodyEl.appendChild(card);
+      });
+    };
+
+    // Optional top-level gallery if any unit defines unit.illustrations
     if (unit.illustrations && unit.illustrations.length > 0) {
       const figGrid = document.createElement('div');
       figGrid.className = `lesson-illustrations-grid ${unit.illustrations.length === 1 ? 'single-hero' : ''}`;
@@ -1966,7 +2347,7 @@ class DroneApp {
         const legendsHtml = fig.legends
           ? `<div class="lesson-fig-legends">${fig.legends.map(l => `
               <span class="lesson-fig-legend-item">
-                <i style="background:${l.color}; box-shadow:0 0 8px ${l.color};"></i>
+                <i style="background:${l.color};"></i>
                 <span>${l.text}</span>
               </span>
             `).join('')}</div>`
@@ -2009,6 +2390,12 @@ class DroneApp {
       bodyEl.appendChild(tlGrid);
     }
 
+    // For Unit 3 (12 General Parts): show intro Section 3.1 (Exploded Anatomy) BEFORE the 12 part cards!
+    const hasLeadingPartIntro = Boolean(unit.partCards && unit.partCards.length > 0 && unit.sections && unit.sections.length > 0);
+    if (hasLeadingPartIntro) {
+      appendSections([unit.sections[0]]);
+    }
+
     if (unit.partCards && unit.partCards.length > 0) {
       if (unit.partCardsHeading) {
         const pcH = document.createElement('h4');
@@ -2049,6 +2436,7 @@ class DroneApp {
             <p><b>จุดเด่น:</b> ${c.pros}</p>
             <p><b>ข้อจำกัด:</b> ${c.cons}</p>
             <p><b>การใช้งาน:</b> ${c.useCase}</p>
+            ${c.photoCredit ? `<span class="drone-photo-credit">${c.photoCredit}</span>` : ''}
           </div>
         `;
         grid.appendChild(card);
@@ -2141,22 +2529,7 @@ class DroneApp {
       bodyEl.appendChild(penGrid);
     }
 
-    const appendSections = (secList) => {
-      if (!secList) return;
-      secList.forEach(sec => {
-        const card = document.createElement('div');
-        card.className = 'unit-section-card';
-        let inner = `<h4>${sec.heading}</h4>`;
-        if (sec.body) inner += `<p>${sec.body}</p>`;
-        if (sec.bullets) {
-          inner += `<ul>${sec.bullets.map(b => `<li>${b}</li>`).join('')}</ul>`;
-        }
-        card.innerHTML = inner;
-        bodyEl.appendChild(card);
-      });
-    };
-
-    appendSections(unit.sections);
+    appendSections(hasLeadingPartIntro ? unit.sections.slice(1) : unit.sections);
 
     if (unit.ledLegend) {
       if (unit.ledSectionHeading) {
@@ -2202,8 +2575,8 @@ class DroneApp {
       const gain = (pre !== null && post !== null && post !== undefined) ? (post - pre) : null;
       const gainStr = gain === null ? '—' : (gain >= 0 ? `+${gain}` : `${gain}`);
       const statusBadge = up.postPassed
-        ? `<span style="color:#4ade80; font-weight:700;">✓ ผ่านเกณฑ์ (≥${passScore})</span>`
-        : `<span style="color:#fbbf24;">ยังไม่ผ่าน</span>`;
+        ? `<span class="course-status-pass">✓ ผ่านเกณฑ์ (≥${passScore})</span>`
+        : `<span class="course-status-pending">ยังไม่ผ่าน</span>`;
       return `
         <tr>
           <td><b>${u.num}</b> · ${u.shortLabel || u.title}</td>
@@ -2375,6 +2748,12 @@ class DroneApp {
 
     bodyEl.innerHTML = '';
 
+    const courseScreenEl = document.querySelector('.course-screen');
+    const isActiveKahootQuiz = (stage === 'pre' || stage === 'post') && !this.courseQuizSubmitted;
+    if (courseScreenEl) {
+      courseScreenEl.classList.toggle('course-kahoot-active', isActiveKahootQuiz);
+    }
+
     // 4A. STAGE: LESSON CONTENT
     if (stage === 'lesson') {
       const contentWrap = document.createElement('div');
@@ -2402,10 +2781,12 @@ class DroneApp {
       bodyEl.appendChild(footerCta);
 
       footerCta.querySelector('#btn-course-start-post').addEventListener('click', () => {
+        this.clearKahootTimer();
         uProg.lessonDone = true;
         this.courseProgress.currentStage = 'post';
         this.courseQuizAnswers = {};
         this.courseQuizSubmitted = false;
+        this.courseQuizIndex = 0;
         this.courseLastScore = null;
         this.saveCourseProgress();
         this.scrollCourseTop();
@@ -2414,52 +2795,46 @@ class DroneApp {
       return;
     }
 
-    // 4B. STAGE: PRE-TEST or POST-TEST (10 Questions for Active Unit)
+    // 4B. STAGE: PRE-TEST or POST-TEST (Kahoot One-Question-at-a-Time + Post-Submit Review)
     const questions = UNIT_QUIZ_QUESTIONS[unit.id] || [];
     const total = questions.length;
     const isPre = stage === 'pre';
     const isPost = stage === 'post';
 
-    const banner = document.createElement('div');
-    banner.className = `course-stage-banner ${isPost ? 'post-mode' : ''}`;
-    banner.innerHTML = `
-      <div>
-        <h3>${isPre ? `📝 ขั้นที่ 1/3 · แบบทดสอบก่อนเรียน ${unit.num} (${total} ข้อ)` : `🎯 ขั้นที่ 3/3 · แบบทดสอบหลังเรียน ${unit.num} (เกณฑ์ผ่าน ≥ ${passScore}/${total})`}</h3>
-        <p>${
-          isPre
-            ? `กรุณาทำแบบทดสอบก่อนเรียนให้ครบทั้ง ${total} ข้อเพื่อวัดพื้นฐาน จากนั้นระบบจะพาเข้าสู่เนื้อหาบทเรียน${unit.num}โดยอัตโนมัติ`
-            : `คะแนนก่อนเรียนของหน่วยนี้: <b>${uProg.preScore ?? 0} / ${total}</b> · ต้องได้หลังเรียนอย่างน้อย <b>${passScore} คะแนน</b> หากไม่ผ่านจะยังไม่สามารถไปหน่วยถัดไปได้`
-        }</p>
-      </div>
-      ${isPost && !this.courseQuizSubmitted ? `<button type="button" class="btn-header-action" id="btn-course-review-lesson">📖 กลับไปทบทวนเนื้อหา${unit.num}</button>` : ''}
-    `;
-    bodyEl.appendChild(banner);
-
-    const btnReviewTop = banner.querySelector('#btn-course-review-lesson');
-    if (btnReviewTop) {
-      btnReviewTop.addEventListener('click', () => {
-        this.courseProgress.currentStage = 'lesson';
-        this.courseQuizAnswers = {};
-        this.courseQuizSubmitted = false;
-        this.saveCourseProgress();
-        this.scrollCourseTop();
-        this.renderCourseScreen();
-      });
+    // Show stage banner only after submission (during active Kahoot quiz, the compact Kahoot HUD bar + Stage kicker already show full context so all 4 tiles fit on 1 screen!)
+    if (this.courseQuizSubmitted) {
+      const banner = document.createElement('div');
+      banner.className = `course-stage-banner ${isPost ? 'post-mode' : ''}`;
+      banner.innerHTML = `
+        <div>
+          <h3>${isPre ? `📝 ขั้นที่ 1/3 · แบบทดสอบก่อนเรียน ${unit.num} (${total} ข้อ)` : `🎯 ขั้นที่ 3/3 · แบบทดสอบหลังเรียน ${unit.num} (เกณฑ์ผ่าน ≥ ${passScore}/${total})`}</h3>
+          <p>${
+            isPre
+              ? `สรุปผลการทำแบบทดสอบก่อนเรียนครบทั้ง ${total} ข้อ จากนั้นเข้าสู่เนื้อหาบทเรียน${unit.num}`
+              : `คะแนนก่อนเรียนของหน่วยนี้: <b>${uProg.preScore ?? 0} / ${total}</b> · เกณฑ์ผ่านหลังเรียน: <b>≥ ${passScore} / ${total} คะแนน</b>`
+          }</p>
+        </div>
+      `;
+      bodyEl.appendChild(banner);
     }
 
     const goToNextAfterPostPass = () => {
+      this.clearKahootTimer();
       this.courseReviewUnitIdx = null;
       this.courseQuizAnswers = {};
       this.courseQuizSubmitted = false;
+      this.courseQuizIndex = 0;
       this.courseLastScore = null;
       this.scrollCourseTop();
       this.showScreen('course');
     };
 
     const goToLessonFromPre = () => {
+      this.clearKahootTimer();
       this.courseProgress.currentStage = 'lesson';
       this.courseQuizAnswers = {};
       this.courseQuizSubmitted = false;
+      this.courseQuizIndex = 0;
       this.courseLastScore = null;
       this.saveCourseProgress();
       this.scrollCourseTop();
@@ -2467,76 +2842,146 @@ class DroneApp {
     };
 
     const retryPostTest = () => {
+      this.clearKahootTimer();
       this.courseQuizAnswers = {};
       this.courseQuizSubmitted = false;
+      this.courseQuizIndex = 0;
       this.courseLastScore = null;
       this.scrollCourseTop();
       this.renderCourseScreen();
     };
 
     const backToLessonFromFail = () => {
+      this.clearKahootTimer();
       this.courseProgress.currentStage = 'lesson';
       this.courseQuizAnswers = {};
       this.courseQuizSubmitted = false;
+      this.courseQuizIndex = 0;
       this.courseLastScore = null;
       this.saveCourseProgress();
       this.scrollCourseTop();
       this.renderCourseScreen();
     };
 
-    // Result Banner if submitted
-    const passedThisAttempt = isPost && this.courseQuizSubmitted && (this.courseLastScore >= passScore);
-    if (this.courseQuizSubmitted) {
-      const resCard = document.createElement('div');
-      if (isPre) {
-        resCard.className = 'course-result-card info';
-        resCard.innerHTML = `
+    // ACTIVE QUIZ (NOT SUBMITTED YET): Render Kahoot 1-Question-at-a-Time Arena!
+    if (!this.courseQuizSubmitted) {
+      this.renderKahootQuizArena(bodyEl, {
+        questions,
+        answers: this.courseQuizAnswers,
+        currentIndex: this.courseQuizIndex,
+        setIndex: (idx) => { this.courseQuizIndex = idx; },
+        unitNum: unit.num,
+        modeLabel: isPre ? 'แบบทดสอบก่อนเรียน' : `แบบทดสอบหลังเรียน (ก่อนเรียน ${uProg.preScore ?? 0}/${total} · ผ่าน ≥ ${passScore}/${total})`,
+        isPostMode: isPost,
+        submitButtonId: 'btn-course-submit-quiz',
+        submitLabel: isPre ? `🏁 ส่งคำตอบก่อนเรียน ${unit.num} →` : `🏁 ส่งคำตอบหลังเรียน ${unit.num} →`,
+        reviewActionLabel: isPost ? `📖 ทบทวนเนื้อหา${unit.num}` : '',
+        onReviewAction: () => {
+          this.courseProgress.currentStage = 'lesson';
+          this.courseQuizAnswers = {};
+          this.courseQuizSubmitted = false;
+          this.courseQuizIndex = 0;
+          this.saveCourseProgress();
+          this.scrollCourseTop();
+          this.renderCourseScreen();
+        },
+        onReRender: () => this.renderCourseScreen(),
+        onSubmit: () => {
+          let score = 0;
+          questions.forEach(q => {
+            if (this.courseQuizAnswers[q.id] === q.answer) score++;
+          });
+          this.courseLastScore = score;
+          this.courseQuizSubmitted = true;
+
+          if (isPre) {
+            uProg.preScore = score;
+            this.saveCourseProgress();
+          } else {
+            uProg.attempts = (uProg.attempts || 0) + 1;
+            uProg.postScore = score;
+            uProg.bestPostScore = Math.max(uProg.bestPostScore ?? -1, score);
+            if (score >= passScore) {
+              uProg.postPassed = true;
+              this.courseReviewUnitIdx = activeIdx;
+              if (activeIdx < LEARNING_UNITS.length - 1) {
+                this.courseProgress.currentUnitIndex = activeIdx + 1;
+                this.courseProgress.currentStage = 'pre';
+              } else {
+                this.courseProgress.courseCompleted = true;
+                this.courseProgress.completedAt = new Date().toLocaleString('th-TH');
+              }
+            }
+            this.saveCourseProgress();
+          }
+          this.scrollCourseTop();
+          this.renderCourseScreen();
+        }
+      });
+      return;
+    }
+
+    // SUBMITTED RESULT PODIUM + REVIEW CARDS
+    const passedThisAttempt = isPost && (this.courseLastScore >= passScore);
+    const pct = total > 0 ? Math.round((this.courseLastScore / total) * 100) : 0;
+    const resCard = document.createElement('div');
+    if (isPre) {
+      resCard.className = 'course-result-card info';
+      resCard.innerHTML = `
+        <div style="display:flex; align-items:center; gap:18px; flex:1; min-width:260px;">
+          <div class="kahoot-score-badge-ring"><strong>${this.courseLastScore}/${total}</strong><small>${pct}%</small></div>
           <div>
             <h4>📊 ผลแบบทดสอบก่อนเรียน ${unit.num}: ได้ ${this.courseLastScore} / ${total} คะแนน</h4>
             <p>บันทึกคะแนนก่อนเรียนเรียบร้อยแล้ว กดปุ่มเพื่อเข้าสู่เนื้อหาบทเรียน${unit.num} (และเตรียมสอบหลังเรียนให้ได้อย่างน้อย ${passScore}/${total} คะแนน)</p>
           </div>
-          <div class="course-result-actions">
-            <button type="button" class="btn-header-action primary" id="btn-pre-next-top">📖 เข้าสู่เนื้อหาบทเรียน ${unit.num} →</button>
-          </div>
-        `;
-        bodyEl.appendChild(resCard);
-        resCard.querySelector('#btn-pre-next-top').addEventListener('click', goToLessonFromPre);
-      } else if (passedThisAttempt) {
-        const diff = this.courseLastScore - (uProg.preScore ?? 0);
-        const nextBtnLabel = activeIdx < LEARNING_UNITS.length - 1
-          ? `🚀 ไปทำแบบทดสอบก่อนเรียน ${LEARNING_UNITS[activeIdx + 1].num} →`
-          : '🎉 ดูสรุปผลทั้ง 5 หน่วยและปลดล็อกเกม →';
-        resCard.className = 'course-result-card pass';
-        resCard.innerHTML = `
+        </div>
+        <div class="course-result-actions">
+          <button type="button" class="btn-header-action primary" id="btn-pre-next-top">📖 เข้าสู่เนื้อหาบทเรียน ${unit.num} →</button>
+        </div>
+      `;
+      bodyEl.appendChild(resCard);
+      resCard.querySelector('#btn-pre-next-top').addEventListener('click', goToLessonFromPre);
+    } else if (passedThisAttempt) {
+      const diff = this.courseLastScore - (uProg.preScore ?? 0);
+      const nextBtnLabel = activeIdx < LEARNING_UNITS.length - 1
+        ? `🚀 ไปทำแบบทดสอบก่อนเรียน ${LEARNING_UNITS[activeIdx + 1].num} →`
+        : '🎉 ดูสรุปผลทั้ง 5 หน่วยและปลดล็อกเกม →';
+      resCard.className = 'course-result-card pass';
+      resCard.innerHTML = `
+        <div style="display:flex; align-items:center; gap:18px; flex:1; min-width:260px;">
+          <div class="kahoot-score-badge-ring"><strong>${this.courseLastScore}/${total}</strong><small>${pct}%</small></div>
           <div>
             <h4>🎉 ผ่านเกณฑ์${unit.num}แล้ว! ได้ ${this.courseLastScore} / ${total} คะแนน</h4>
             <p>คะแนนก่อนเรียน ${uProg.preScore ?? 0}/${total} → หลังเรียน ${this.courseLastScore}/${total} (พัฒนาการ ${diff >= 0 ? '+' : ''}${diff} คะแนน)${activeIdx < LEARNING_UNITS.length - 1 ? ` · ปลดล็อก${LEARNING_UNITS[activeIdx + 1].num}แล้ว!` : ' · ครบทั้ง 5 หน่วยแล้ว!'}</p>
           </div>
-          <div class="course-result-actions">
-            <button type="button" class="btn-header-action primary" id="btn-post-next-top">${nextBtnLabel}</button>
-          </div>
-        `;
-        bodyEl.appendChild(resCard);
-        resCard.querySelector('#btn-post-next-top').addEventListener('click', goToNextAfterPostPass);
-      } else {
-        resCard.className = 'course-result-card fail';
-        resCard.innerHTML = `
+        </div>
+        <div class="course-result-actions">
+          <button type="button" class="btn-header-action primary" id="btn-post-next-top">${nextBtnLabel}</button>
+        </div>
+      `;
+      bodyEl.appendChild(resCard);
+      resCard.querySelector('#btn-post-next-top').addEventListener('click', goToNextAfterPostPass);
+    } else {
+      resCard.className = 'course-result-card fail';
+      resCard.innerHTML = `
+        <div style="display:flex; align-items:center; gap:18px; flex:1; min-width:260px;">
+          <div class="kahoot-score-badge-ring"><strong>${this.courseLastScore}/${total}</strong><small>${pct}%</small></div>
           <div>
             <h4>❌ ยังไม่ผ่านเกณฑ์${unit.num} — ได้ ${this.courseLastScore} / ${total} คะแนน (ต้องได้อย่างน้อย ${passScore} / ${total})</h4>
             <p>ยังไม่สามารถไปหน่วยถัดไปได้ กรุณากลับไปทบทวนเนื้อหา${unit.num}แล้วทำแบบทดสอบหลังเรียนใหม่อีกครั้ง</p>
           </div>
-          <div class="course-result-actions">
-            <button type="button" class="btn-header-action primary" id="btn-fail-review-top">📖 กลับไปทบทวนเนื้อหา${unit.num}</button>
-            <button type="button" class="btn-header-action" id="btn-fail-retry-top">🔄 ทำแบบทดสอบหลังเรียนใหม่</button>
-          </div>
-        `;
-        bodyEl.appendChild(resCard);
-        resCard.querySelector('#btn-fail-review-top').addEventListener('click', backToLessonFromFail);
-        resCard.querySelector('#btn-fail-retry-top').addEventListener('click', retryPostTest);
-      }
+        </div>
+        <div class="course-result-actions">
+          <button type="button" class="btn-header-action primary" id="btn-fail-review-top">📖 กลับไปทบทวนเนื้อหา${unit.num}</button>
+          <button type="button" class="btn-header-action" id="btn-fail-retry-top">🔄 ทำแบบทดสอบหลังเรียนใหม่</button>
+        </div>
+      `;
+      bodyEl.appendChild(resCard);
+      resCard.querySelector('#btn-fail-review-top').addEventListener('click', backToLessonFromFail);
+      resCard.querySelector('#btn-fail-retry-top').addEventListener('click', retryPostTest);
     }
 
-    // Render 10 Quiz Question Cards
+    // Post-Submit Answer Review List (Preserves anti-cheat rule on failed Post-test!)
     questions.forEach((q, idx) => {
       const card = document.createElement('div');
       card.className = 'quiz-q-card';
@@ -2544,25 +2989,18 @@ class DroneApp {
 
       const optsHtml = q.options.map((optText, oIdx) => {
         let cls = 'quiz-opt-btn';
-        if (this.courseQuizSubmitted) {
-          if (passedThisAttempt) {
-            // Show full green answer key only when Post-test is PASSED
-            if (oIdx === q.answer) cls += ' correct';
-            else if (chosen === oIdx) cls += ' wrong';
-          } else if (isPost) {
-            // Post-test FAILED: mark user's right answers green & wrong picks red WITHOUT revealing unpicked correct answers!
-            if (chosen === oIdx) cls += (oIdx === q.answer ? ' correct' : ' wrong');
-          } else {
-            // Pre-test submitted: keep selected option neutral (don't spoil answer key before studying!)
-            if (chosen === oIdx) cls += ' selected';
-          }
-        } else if (chosen === oIdx) {
-          cls += ' selected';
+        if (passedThisAttempt) {
+          if (oIdx === q.answer) cls += ' correct';
+          else if (chosen === oIdx) cls += ' wrong';
+        } else if (isPost) {
+          if (chosen === oIdx) cls += (oIdx === q.answer ? ' correct' : ' wrong');
+        } else {
+          if (chosen === oIdx) cls += ' selected';
         }
-        return `<button type="button" class="${cls}" data-qid="${q.id}" data-oidx="${oIdx}">${['ก', 'ข', 'ค', 'ง'][oIdx]}. ${optText}</button>`;
+        return `<button type="button" class="${cls}" disabled>${['ก', 'ข', 'ค', 'ง'][oIdx]}. ${optText}</button>`;
       }).join('');
 
-      const wrongHintHtml = (isPost && this.courseQuizSubmitted && !passedThisAttempt && chosen !== q.answer)
+      const wrongHintHtml = (isPost && !passedThisAttempt && chosen !== q.answer)
         ? `<div class="quiz-wrong-hint">✕ ข้อนี้ยังไม่ถูกต้อง — กลับไปทบทวนเนื้อหา${unit.num}แล้วลองตอบใหม่</div>`
         : '';
 
@@ -2574,90 +3012,15 @@ class DroneApp {
         <div class="quiz-options-grid">${optsHtml}</div>
         ${wrongHintHtml}
       `;
-
-      card.querySelectorAll('.quiz-opt-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          if (this.courseQuizSubmitted) return;
-          const oIdx = parseInt(btn.dataset.oidx, 10);
-          this.courseQuizAnswers[q.id] = oIdx;
-          // Smooth in-place highlight without rebuilding DOM or jumping scroll!
-          card.querySelectorAll('.quiz-opt-btn').forEach(b => {
-            b.classList.toggle('selected', parseInt(b.dataset.oidx, 10) === oIdx);
-          });
-          const cntEl = document.getElementById('course-answered-count');
-          if (cntEl) {
-            const doneNow = questions.filter(qq => this.courseQuizAnswers[qq.id] !== undefined).length;
-            cntEl.innerText = `ตอบแล้ว ${doneNow} / ${total} ข้อ`;
-          }
-        });
-      });
-
       bodyEl.appendChild(card);
     });
 
-    // Bottom Action / Submit Row
+    // Bottom Action Row
     const submitRow = document.createElement('div');
     submitRow.className = 'quiz-submit-row';
-    const answeredCount = questions.filter(qq => this.courseQuizAnswers[qq.id] !== undefined).length;
-
-    if (!this.courseQuizSubmitted) {
+    if (isPre) {
       submitRow.innerHTML = `
-        <span id="course-answered-count" style="font-size:13px; color:var(--muted);">ตอบแล้ว ${answeredCount} / ${total} ข้อ</span>
-        <button type="button" class="btn-header-action primary" id="btn-course-submit-quiz">
-          ${isPre ? `ส่งคำตอบก่อนเรียน ${unit.num} →` : `ส่งคำตอบหลังเรียน ${unit.num} (ตรวจเกณฑ์ ≥ ${passScore}/${total}) →`}
-        </button>
-      `;
-      bodyEl.appendChild(submitRow);
-
-      submitRow.querySelector('#btn-course-submit-quiz').addEventListener('click', () => {
-        const unansweredIdx = questions.findIndex(qq => this.courseQuizAnswers[qq.id] === undefined);
-        if (unansweredIdx !== -1) {
-          const doneNow = questions.filter(qq => this.courseQuizAnswers[qq.id] !== undefined).length;
-          const cntEl = document.getElementById('course-answered-count');
-          if (cntEl) {
-            cntEl.style.color = '#fbbf24';
-            cntEl.innerHTML = `⚠️ กรุณาตอบให้ครบทั้ง ${total} ข้อก่อนส่งคำตอบ (ตอบแล้ว <b>${doneNow}/${total}</b> · ขาดข้อ ${unansweredIdx + 1})`;
-          }
-          const qCards = bodyEl.querySelectorAll('.quiz-q-card');
-          if (qCards[unansweredIdx]) {
-            qCards[unansweredIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
-            qCards[unansweredIdx].style.borderColor = '#f59e0b';
-          }
-          return;
-        }
-        let score = 0;
-        questions.forEach(q => {
-          if (this.courseQuizAnswers[q.id] === q.answer) score++;
-        });
-        this.courseLastScore = score;
-        this.courseQuizSubmitted = true;
-
-        if (isPre) {
-          uProg.preScore = score;
-          this.saveCourseProgress();
-        } else {
-          uProg.attempts = (uProg.attempts || 0) + 1;
-          uProg.postScore = score;
-          uProg.bestPostScore = Math.max(uProg.bestPostScore ?? -1, score);
-          if (score >= passScore) {
-            uProg.postPassed = true;
-            this.courseReviewUnitIdx = activeIdx;
-            if (activeIdx < LEARNING_UNITS.length - 1) {
-              this.courseProgress.currentUnitIndex = activeIdx + 1;
-              this.courseProgress.currentStage = 'pre';
-            } else {
-              this.courseProgress.courseCompleted = true;
-              this.courseProgress.completedAt = new Date().toLocaleString('th-TH');
-            }
-          }
-          this.saveCourseProgress();
-        }
-        this.scrollCourseTop();
-        this.renderCourseScreen();
-      });
-    } else if (isPre) {
-      submitRow.innerHTML = `
-        <span style="font-size:13px; color:#93c5fd;">คะแนนก่อนเรียน ${unit.num}: <b>${this.courseLastScore} / ${total}</b></span>
+        <span class="course-status-info">คะแนนก่อนเรียน ${unit.num}: <b>${this.courseLastScore} / ${total}</b></span>
         <button type="button" class="btn-header-action primary" id="btn-pre-next-bottom">📖 เข้าสู่เนื้อหาบทเรียน ${unit.num} →</button>
       `;
       bodyEl.appendChild(submitRow);
@@ -2667,14 +3030,14 @@ class DroneApp {
         ? `🚀 ไปทำแบบทดสอบก่อนเรียน ${LEARNING_UNITS[activeIdx + 1].num} →`
         : '🎉 ดูสรุปผลทั้ง 5 หน่วยและปลดล็อกเกม →';
       submitRow.innerHTML = `
-        <span style="font-size:13px; color:#4ade80;">✓ ผ่านเกณฑ์${unit.num} (${this.courseLastScore}/${total} คะแนน)</span>
+        <span class="course-status-pass">✓ ผ่านเกณฑ์${unit.num} (${this.courseLastScore}/${total} คะแนน)</span>
         <button type="button" class="btn-header-action primary" id="btn-post-next-bottom">${nextBtnLabel}</button>
       `;
       bodyEl.appendChild(submitRow);
       submitRow.querySelector('#btn-post-next-bottom').addEventListener('click', goToNextAfterPostPass);
     } else {
       submitRow.innerHTML = `
-        <span style="font-size:13px; color:#fca5a5;">✕ ได้ ${this.courseLastScore}/${total} คะแนน (ต้อง ≥ ${passScore}/${total})</span>
+        <span class="course-status-fail">✕ ได้ ${this.courseLastScore}/${total} คะแนน (ต้อง ≥ ${passScore}/${total})</span>
         <div class="course-result-actions">
           <button type="button" class="btn-header-action primary" id="btn-fail-review-bottom">📖 กลับไปทบทวนเนื้อหา${unit.num}</button>
           <button type="button" class="btn-header-action" id="btn-fail-retry-bottom">🔄 ทำแบบทดสอบหลังเรียนใหม่</button>
@@ -2808,8 +3171,8 @@ class DroneApp {
         </div>
         <div id="eval-criteria-rows"></div>
         <div class="quiz-submit-row" style="margin-top:16px; flex-wrap:wrap; gap:10px;">
-          <span style="font-size:12.5px; color:var(--muted);">
-            บันทึกข้อมูลประชากรแล้ว <b>${this.evalRecords.length}</b> คน · ค่าเฉลี่ยรวม (x̄): <b style="color:var(--accent);">${avgAll} / 5.00</b>
+          <span class="quiz-meta-note">
+            บันทึกข้อมูลประชากรแล้ว <b>${this.evalRecords.length}</b> คน · ค่าเฉลี่ยรวม (x̄): <b class="eval-avg-highlight">${avgAll} / 5.00</b>
           </span>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn-header-action primary" id="btn-save-eval">💾 บันทึกผลประเมิน</button>
@@ -2892,7 +3255,7 @@ class DroneApp {
       return;
     }
 
-    // Unlocked Per-Unit Retake Mode ('pre' or 'post') — choose Unit 1..5
+    // Unlocked Per-Unit Retake Mode ('pre' or 'post') — choose Unit 1..5 (Kahoot One-Question-at-a-Time!)
     const unitSelBar = document.createElement('div');
     unitSelBar.className = 'quiz-unit-selector-bar';
     LEARNING_UNITS.forEach(u => {
@@ -2901,9 +3264,11 @@ class DroneApp {
       btn.className = `btn-header-action ${this.quizSelectedUnitId === u.id ? 'primary' : ''}`;
       btn.innerText = `${u.num}: ${u.shortLabel || u.title}`;
       btn.addEventListener('click', () => {
+        this.clearKahootTimer();
         this.quizSelectedUnitId = u.id;
         this.quizAnswers = {};
         this.quizSubmitted = false;
+        this.unlockedQuizIndex = 0;
         this.renderQuizScreen();
       });
       unitSelBar.appendChild(btn);
@@ -2914,6 +3279,72 @@ class DroneApp {
     const unitQuestions = UNIT_QUIZ_QUESTIONS[activeUnit.id] || [];
     const total = unitQuestions.length;
 
+    if (!this.quizSubmitted) {
+      this.renderKahootQuizArena(qBox, {
+        questions: unitQuestions,
+        answers: this.quizAnswers,
+        currentIndex: this.unlockedQuizIndex,
+        setIndex: (idx) => { this.unlockedQuizIndex = idx; },
+        unitNum: activeUnit.num,
+        modeLabel: this.quizMode === 'pre' ? 'ทบทวนแบบทดสอบก่อนเรียน' : 'ทบทวนแบบทดสอบหลังเรียน',
+        isPostMode: this.quizMode === 'post',
+        submitButtonId: 'btn-submit-quiz',
+        submitLabel: `🏁 ส่งคำตอบ${this.quizMode === 'pre' ? 'ก่อนเรียน' : 'หลังเรียน'} ${activeUnit.num} →`,
+        onReRender: () => this.renderQuizScreen(),
+        onSubmit: () => {
+          let score = 0;
+          unitQuestions.forEach(q => {
+            if (this.quizAnswers[q.id] === q.answer) score++;
+          });
+          const uProg = this.courseProgress.units[activeUnit.id];
+          if (uProg) {
+            if (this.quizMode === 'pre') {
+              uProg.preScore = score;
+            } else {
+              uProg.postScore = score;
+              uProg.bestPostScore = Math.max(uProg.bestPostScore ?? -1, score);
+            }
+            this.saveCourseProgress();
+          }
+          this.quizSubmitted = true;
+          this.renderQuizScreen();
+        }
+      });
+      return;
+    }
+
+    // Unlocked Retake Submitted Result Podium + Full Answer Key Review
+    const scoreNow = unitQuestions.reduce((acc, q) => acc + (this.quizAnswers[q.id] === q.answer ? 1 : 0), 0);
+    const pctNow = total > 0 ? Math.round((scoreNow / total) * 100) : 0;
+    const passRule = typeof QUIZ_PASS_SCORE !== 'undefined' ? QUIZ_PASS_SCORE : 7;
+    const resBanner = document.createElement('div');
+    resBanner.className = `course-result-card ${scoreNow >= passRule ? 'pass' : 'info'}`;
+    resBanner.innerHTML = `
+      <div style="display:flex; align-items:center; gap:18px; flex:1; min-width:260px;">
+        <div class="kahoot-score-badge-ring"><strong>${scoreNow}/${total}</strong><small>${pctNow}%</small></div>
+        <div>
+          <h4>${scoreNow >= passRule ? '🎉 ยอดเยี่ยม!' : '📊 สรุปคะแนน'} ${activeUnit.num} (${this.quizMode === 'pre' ? 'ก่อนเรียน' : 'หลังเรียน'}): ได้ ${scoreNow} / ${total} คะแนน</h4>
+          <p>สามารถตรวจเฉลยทุกข้อด้านล่าง หรือกดทำใหม่ / ดูผลเปรียบเทียบครบทั้ง 5 หน่วยได้เลย</p>
+        </div>
+      </div>
+      <div class="course-result-actions">
+        <button type="button" class="btn-header-action" id="btn-unlocked-retry">🔄 ทำใหม่อีกครั้ง</button>
+        <button type="button" class="btn-header-action primary" id="btn-submit-quiz">📊 ดูผลเปรียบเทียบ 5 หน่วย →</button>
+      </div>
+    `;
+    qBox.appendChild(resBanner);
+    resBanner.querySelector('#btn-unlocked-retry').addEventListener('click', () => {
+      this.clearKahootTimer();
+      this.quizAnswers = {};
+      this.quizSubmitted = false;
+      this.unlockedQuizIndex = 0;
+      this.renderQuizScreen();
+    });
+    resBanner.querySelector('#btn-submit-quiz').addEventListener('click', () => {
+      this.quizMode = 'compare';
+      this.renderQuizScreen();
+    });
+
     unitQuestions.forEach((q, idx) => {
       const card = document.createElement('div');
       card.className = 'quiz-q-card';
@@ -2921,13 +3352,9 @@ class DroneApp {
 
       const optsHtml = q.options.map((optText, oIdx) => {
         let cls = 'quiz-opt-btn';
-        if (this.quizSubmitted) {
-          if (oIdx === q.answer) cls += ' correct';
-          else if (chosen === oIdx) cls += ' wrong';
-        } else if (chosen === oIdx) {
-          cls += ' selected';
-        }
-        return `<button type="button" class="${cls}" data-qid="${q.id}" data-oidx="${oIdx}">${['ก', 'ข', 'ค', 'ง'][oIdx]}. ${optText}</button>`;
+        if (oIdx === q.answer) cls += ' correct';
+        else if (chosen === oIdx) cls += ' wrong';
+        return `<button type="button" class="${cls}" disabled>${['ก', 'ข', 'ค', 'ง'][oIdx]}. ${optText}</button>`;
       }).join('');
 
       card.innerHTML = `
@@ -2937,69 +3364,12 @@ class DroneApp {
         </div>
         <div class="quiz-options-grid">${optsHtml}</div>
       `;
-
-      card.querySelectorAll('.quiz-opt-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          if (this.quizSubmitted) return;
-          const oIdx = parseInt(btn.dataset.oidx, 10);
-          this.quizAnswers[q.id] = oIdx;
-          card.querySelectorAll('.quiz-opt-btn').forEach(b => {
-            b.classList.toggle('selected', parseInt(b.dataset.oidx, 10) === oIdx);
-          });
-          const cntEl = document.getElementById('unlocked-quiz-answered');
-          if (cntEl) {
-            const doneNow = unitQuestions.filter(qq => this.quizAnswers[qq.id] !== undefined).length;
-            cntEl.innerText = `ตอบแล้ว ${doneNow} / ${total} ข้อ`;
-          }
-        });
-      });
-
       qBox.appendChild(card);
-    });
-
-    const submitRow = document.createElement('div');
-    submitRow.className = 'quiz-submit-row';
-    const answeredCount = unitQuestions.filter(qq => this.quizAnswers[qq.id] !== undefined).length;
-    submitRow.innerHTML = `
-      <span id="unlocked-quiz-answered" style="font-size:12.5px; color:var(--muted);">ตอบแล้ว ${answeredCount} / ${total} ข้อ</span>
-      <button type="button" class="btn-header-action primary" id="btn-submit-quiz">
-        ${this.quizSubmitted ? '📊 ดูผลเปรียบเทียบ 5 หน่วย →' : `ส่งคำตอบ${this.quizMode === 'pre' ? 'ก่อนเรียน' : 'หลังเรียน'} ${activeUnit.num}`}
-      </button>
-    `;
-    qBox.appendChild(submitRow);
-
-    submitRow.querySelector('#btn-submit-quiz').addEventListener('click', () => {
-      if (this.quizSubmitted) {
-        this.quizMode = 'compare';
-        this.renderQuizScreen();
-        return;
-      }
-      const doneNow = unitQuestions.filter(qq => this.quizAnswers[qq.id] !== undefined).length;
-      if (doneNow < total) {
-        alert(`กรุณาตอบให้ครบทั้ง ${total} ข้อก่อนส่งคำตอบ (ตอบแล้ว ${doneNow}/${total} ข้อ)`);
-        return;
-      }
-      let score = 0;
-      unitQuestions.forEach(q => {
-        if (this.quizAnswers[q.id] === q.answer) score++;
-      });
-      const uProg = this.courseProgress.units[activeUnit.id];
-      if (uProg) {
-        if (this.quizMode === 'pre') {
-          uProg.preScore = score;
-        } else {
-          uProg.postScore = score;
-          uProg.bestPostScore = Math.max(uProg.bestPostScore ?? -1, score);
-        }
-        this.saveCourseProgress();
-      }
-      this.quizSubmitted = true;
-      this.renderQuizScreen();
     });
   }
 
   launchFlight(mission) {
-    if (!this.courseProgress || !this.courseProgress.courseCompleted) {
+    if (!this.isFreePlayUnlocked()) {
       this.showScreen('course');
       return;
     }

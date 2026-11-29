@@ -6,8 +6,8 @@
   <title>Drone Builder — ประกอบโดรนแล้วออกบิน</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=Prompt:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=20261126k">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@500;600;700&family=Sarabun:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css?v=20261129d">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -174,7 +174,7 @@
         <!-- Right Mode Selection (Chronological Step 1 -> 2 -> 3 -> 4) -->
         <div class="home-right-col">
           <div class="home-mode-header">
-            <span class="home-mode-label">โหมดการใช้งานอิสระ (ปลดล็อกแล้ว)</span>
+            <span class="home-mode-label" id="home-mode-label">โหมดการใช้งานอิสระ (ปลดล็อกแล้ว)</span>
             <span class="home-mode-count">เลือกใช้งานได้ทุกโหมด</span>
           </div>
 
@@ -190,7 +190,7 @@
               <div class="home-mode-info">
                 <div class="home-mode-title-row">
                   <h3>ทบทวนบทเรียน 5 หน่วย · กฎหมายไทย &amp; ผลสอบ</h3>
-                  <span class="mode-tag green">✓ ผ่านครบ 5 หน่วย</span>
+                  <span class="mode-tag green" id="home-lessons-tag">✓ ผ่านครบ 5 หน่วย</span>
                 </div>
                 <p>ทบทวนเนื้อหา 5 หน่วย (รวม LED และกฎหมายไทย กสทช./กพท.) · ดูผล Pre/Post 50 ข้อ &amp; CSV</p>
                 <div class="mode-progress-text" id="home-progress-lessons">ผ่านครบทั้ง 5 หน่วยแล้ว</div>
@@ -806,9 +806,9 @@
   </div>
 
   <script src="js/drone-data.js?v=20261126h"></script>
-  <script src="js/learning-data.js?v=20261126h"></script>
+  <script src="js/learning-data.js?v=20261129b"></script>
   <script src="js/drone-model.js?v=20261126h"></script>
   <script src="js/flight-sim.js?v=20261126h"></script>
-  <script src="js/app.js?v=20261126k"></script>
+  <script src="js/app.js?v=20261129e"></script>
 </body>
 </html>
