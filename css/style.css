@@ -3265,7 +3265,12 @@ button {
 
 .section-inline-figure.wide-figure .section-fig-media {
   aspect-ratio: 16 / 9;
-  max-height: 410px;
+  max-height: 440px;
+  background: #f8fafc;
+}
+
+.section-inline-figure.wide-figure .section-fig-media img {
+  object-fit: contain;
 }
 
 .section-fig-media img {
@@ -3447,23 +3452,69 @@ button {
   border: 1px solid rgba(15, 23, 42, 0.22);
 }
 
-/* Unit 1 Evolution Timeline */
+/* Unit 1 Evolution Timeline (Illustrated 2x2 Visual History Cards) */
 .lesson-timeline-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 14px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px;
 }
 
 .lesson-timeline-card {
   background: var(--study-surface);
   border: 1px solid var(--study-border);
   border-top: 4px solid #0284c7;
-  border-radius: 14px;
+  border-radius: 16px;
   padding: 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.05);
+}
+
+.lesson-timeline-card.has-media {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--study-border);
+}
+
+.timeline-card-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #e2e8f0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--study-border);
+}
+
+.timeline-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.35s ease;
+}
+
+.lesson-timeline-card.has-media:hover .timeline-card-media img {
+  transform: scale(1.03);
+}
+
+.timeline-card-media .timeline-era-pill {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  background: rgba(15, 23, 42, 0.84);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
+}
+
+.timeline-card-body {
+  padding: 16px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
 
 .timeline-era-pill {
@@ -3718,7 +3769,7 @@ button {
     grid-template-columns: 1fr;
   }
   .lesson-timeline-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: 1fr;
   }
 }
 
@@ -5409,5 +5460,533 @@ button {
   .led-legend-grid,
   .quiz-compare-panel {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ========================================================
+   MULTI-PAGE E-BOOK LESSON LAYOUT (3 Progressive Pages / Unit)
+   Warm Soft-Paper Light Study Theme · High Readability
+   ======================================================== */
+.unit-banner-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.unit-pages-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #fff7ed;
+  border: 1px solid var(--study-accent-border);
+  color: var(--study-accent-deep);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.lesson-page-tabs-wrap {
+  background: var(--study-surface);
+  border: 1px solid var(--study-border);
+  border-radius: 16px;
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.045);
+}
+
+.lesson-page-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.lesson-page-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff7a00, #ea580c);
+  transition: width 0.3s ease;
+}
+
+.lesson-page-tabs-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.lesson-page-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px 15px;
+  border-radius: 12px;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+  color: var(--study-body);
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  font-family: var(--font);
+}
+
+.lesson-page-tab:hover {
+  border-color: var(--study-accent-border);
+  background: #fff7ed;
+  transform: translateY(-1px);
+}
+
+.lesson-page-tab.visited {
+  border-color: #a7f3d0;
+  background: #f0fdf4;
+}
+
+.lesson-page-tab.active {
+  border-color: var(--study-accent);
+  background: linear-gradient(135deg, #fff7ed 0%, #ffffff 100%);
+  box-shadow: 0 4px 14px rgba(234, 88, 12, 0.14);
+}
+
+.page-tab-num {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--study-muted);
+  letter-spacing: 0.02em;
+}
+
+.lesson-page-tab.active .page-tab-num {
+  color: var(--study-accent-deep);
+}
+
+.lesson-page-tab.visited .page-tab-num {
+  color: #047857;
+}
+
+.page-tab-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--study-ink);
+  line-height: 1.35;
+}
+
+.page-tab-status {
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.lesson-page-tab.active .page-tab-status {
+  color: var(--study-accent-deep);
+}
+
+.lesson-page-tab.visited .page-tab-status {
+  color: #059669;
+}
+
+.lesson-page-header {
+  background: linear-gradient(120deg, #eff6ff 0%, #ffffff 65%);
+  border: 1.5px solid #bfdbfe;
+  border-left: 5px solid #2563eb;
+  border-radius: 15px;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lesson-page-header-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.lesson-page-header h4 {
+  margin: 2px 0 0;
+  font-size: 21px;
+  font-weight: 800;
+  color: var(--study-ink);
+  line-height: 1.4;
+}
+
+.lesson-page-goal {
+  margin: 0;
+  font-size: 15.5px;
+  color: #1e3a8a;
+  line-height: 1.75;
+}
+
+.lesson-block-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lesson-block-intro,
+.lesson-table-intro {
+  margin: -4px 0 4px;
+  font-size: 16px;
+  color: var(--study-body);
+  line-height: 1.8;
+}
+
+.lesson-pillars-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.lesson-pillars-grid.cols-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.lesson-pillars-grid.cols-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.lesson-pillar-card {
+  background: var(--study-surface);
+  border: 1px solid var(--study-border);
+  border-radius: 14px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
+}
+
+.pillar-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pillar-card-icon {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.pillar-card-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.lesson-pillar-card h5 {
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--study-ink);
+  line-height: 1.4;
+}
+
+.lesson-pillar-card p {
+  margin: 0;
+  font-size: 15.5px;
+  color: var(--study-body);
+  line-height: 1.8;
+}
+
+.lesson-worked-card {
+  background: linear-gradient(135deg, #f8fafc 0%, #ffffff 100%);
+  border: 1.5px solid #cbd5e1;
+  border-left: 5px solid #0ea5e9;
+  border-radius: 16px;
+  padding: 22px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.lesson-worked-card h4 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--study-ink);
+}
+
+.worked-intro {
+  margin: 0;
+  font-size: 16px;
+  color: var(--study-body);
+  line-height: 1.8;
+}
+
+.worked-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.worked-step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.worked-step-pill {
+  flex-shrink: 0;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.worked-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+
+.worked-step-body h5 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: var(--study-ink);
+}
+
+.worked-formula-line {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: #1e293b;
+  background: #f1f5f9;
+  padding: 7px 12px;
+  border-radius: 8px;
+}
+
+.worked-result-line {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #047857;
+}
+
+.lesson-myth-fact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.myth-fact-card {
+  display: grid;
+  grid-template-columns: 0.92fr 1.25fr;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--study-border);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.045);
+}
+
+.myth-side {
+  background: #fef2f2;
+  padding: 16px 20px;
+  border-right: 1px solid #fecaca;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.fact-side {
+  background: #f0fdf4;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.myth-badge,
+.fact-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.myth-badge {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.fact-badge {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.myth-side p {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #7f1d1d;
+  line-height: 1.7;
+}
+
+.fact-side p {
+  margin: 0;
+  font-size: 15.8px;
+  color: #14532d;
+  line-height: 1.8;
+}
+
+.lesson-takeaway-card {
+  background: linear-gradient(125deg, #ecfdf5 0%, #ffffff 75%);
+  border: 1.5px solid #a7f3d0;
+  border-left: 5px solid #10b981;
+  border-radius: 15px;
+  padding: 18px 24px;
+  box-shadow: 0 3px 12px rgba(16, 185, 129, 0.08);
+}
+
+.lesson-takeaway-card h5 {
+  margin: 0 0 10px;
+  font-size: 17.5px;
+  font-weight: 800;
+  color: #065f46;
+}
+
+.lesson-takeaway-card ul {
+  margin: 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lesson-takeaway-card li {
+  font-size: 15.8px;
+  color: #064e3b;
+  line-height: 1.78;
+  font-weight: 500;
+}
+
+.lesson-page-nav-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  background: var(--study-surface);
+  border: 1.5px solid var(--study-border);
+  border-radius: 16px;
+  padding: 15px 20px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+
+.lesson-page-nav-footer button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.lesson-page-nav-center {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lesson-page-counter-label {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--study-muted);
+}
+
+.lesson-page-dots {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.lesson-page-dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: var(--study-ink);
+  font-size: 14.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.lesson-page-dot:hover {
+  border-color: var(--study-accent);
+  background: #fff7ed;
+}
+
+.lesson-page-dot.visited {
+  border-color: #6ee7b7;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.lesson-page-dot.active {
+  border-color: var(--study-accent);
+  background: linear-gradient(135deg, #ff7a00, #ea580c);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(234, 88, 12, 0.25);
+}
+
+.lesson-completed-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  color: #047857;
+  font-size: 14.5px;
+  font-weight: 800;
+}
+
+.course-lesson-quick-post {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 13px 18px;
+  border-radius: 13px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+@media (max-width: 860px) {
+  .lesson-page-tabs-grid,
+  .lesson-pillars-grid.cols-3,
+  .lesson-pillars-grid.cols-2,
+  .myth-fact-card {
+    grid-template-columns: 1fr;
+  }
+  .myth-side {
+    border-right: none;
+    border-bottom: 1px solid #fecaca;
+  }
+  .lesson-page-nav-footer {
+    justify-content: center;
   }
 }

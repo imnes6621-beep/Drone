@@ -27,6 +27,8 @@ class DroneApp {
 
     // Mandatory 5-Unit Course Progression, Per-Unit Pre/Post-test Quiz, Student Profile & Mission Progress
     this.activeUnitId = 'unit1';
+    this.lessonPageMap = {};
+    this.lessonVisitedMap = {};
     this.quizMode = 'compare'; // 'compare' | 'pre' | 'post' | 'eval'
     this.quizSelectedUnitId = 'unit1';
     this.quizAnswers = {};
@@ -1524,6 +1526,28 @@ class DroneApp {
     } catch (e) {}
   }
 
+  // Gentle tactile click tone for E-Book page navigation & UI controls
+  playUiTone(freq = 620, dur = 0.055, type = 'triangle', vol = 0.04) {
+    try {
+      if (this.flightSim && this.flightSim.isMuted) return;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!this._uiAudioCtx) this._uiAudioCtx = new AudioCtx();
+      if (this._uiAudioCtx.state === 'suspended') this._uiAudioCtx.resume();
+      const now = this._uiAudioCtx.currentTime;
+      const osc = this._uiAudioCtx.createOscillator();
+      const g = this._uiAudioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(g);
+      g.connect(this._uiAudioCtx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.01);
+    } catch (e) {}
+  }
+
   confirmInstallPendingPart() {
     if (!this.activeSelectingPartKey || !this.pendingOptionId) return;
     const partKey = this.activeSelectingPartKey;
@@ -1860,12 +1884,12 @@ class DroneApp {
       </div>
     `;
 
-    // Wire 4 Kahoot color tiles
+    // Wire 4 Kahoot color tiles (manual navigation only — NEVER auto-advance until user clicks "ข้อถัดไป →")
     arena.querySelectorAll('.kahoot-tile').forEach(btn => {
       btn.addEventListener('click', () => {
         this.clearKahootTimer();
         const oIdx = parseInt(btn.dataset.oidx, 10);
-        const wasAlreadyAnswered = answers[q.id] !== undefined;
+        const wasAllAnswered = questions.every(qq => answers[qq.id] !== undefined);
         answers[q.id] = oIdx;
 
         // Play crisp tactile sound chime!
@@ -1873,7 +1897,7 @@ class DroneApp {
           this.playInstallChime(false, 620 + oIdx * 70);
         }
 
-        // Immediate visual highlight on clicked tile
+        // Immediate visual highlight on clicked tile (stay on this question!)
         arena.querySelectorAll('.kahoot-tile').forEach(t => {
           const tIdx = parseInt(t.dataset.oidx, 10);
           t.classList.toggle('picked', tIdx === oIdx);
@@ -1881,32 +1905,23 @@ class DroneApp {
         });
 
         const doneNow = questions.filter(qq => answers[qq.id] !== undefined).length;
+        const nowAllAnswered = doneNow === total;
         const pill = arena.querySelector('#kahoot-answered-pill');
         if (pill) pill.innerText = `ตอบแล้ว ${doneNow} / ${total} ข้อ`;
 
         const hintEl = arena.querySelector('#kahoot-hint-line');
         if (hintEl) {
           hintEl.className = 'kahoot-hint-line';
-          hintEl.innerText = `✓ เลือกคำตอบข้อ ${letters[oIdx]} แล้ว${safeIdx < total - 1 ? ' · กำลังไปข้อถัดไป...' : ' · กดปุ่มส่งคำตอบด้านล่างเพื่อดูคะแนน!'}`;
+          hintEl.innerText = `✓ เลือกคำตอบข้อ ${letters[oIdx]} แล้ว — เปลี่ยนคำตอบได้ หรือกดปุ่ม${isLast || nowAllAnswered ? 'ส่งคำตอบด้านล่าง' : ' "ข้อถัดไป →" ด้านล่าง'}`;
         }
 
         // Update dot state immediately
         const curDot = arena.querySelector(`.kahoot-dot-btn[data-qidx="${safeIdx}"]`);
         if (curDot) curDot.classList.add('answered');
 
-        // Smooth Kahoot auto-advance to next question when not on last question!
-        if (safeIdx < total - 1 && !wasAlreadyAnswered) {
-          this._kahootAutoTimer = setTimeout(() => {
-            this._kahootAutoTimer = null;
-            setIndex(safeIdx + 1);
-            onReRender();
-          }, 420);
-        } else {
-          // Re-render right away on last question or revision so Submit button updates to green Ready!
-          this._kahootAutoTimer = setTimeout(() => {
-            this._kahootAutoTimer = null;
-            onReRender();
-          }, 160);
+        // Re-render in-place (SAME question index!) only when all 10 are newly answered so the Submit button turns green Ready!
+        if (nowAllAnswered && !wasAllAnswered) {
+          onReRender();
         }
       });
     });
@@ -2237,42 +2252,96 @@ class DroneApp {
     URL.revokeObjectURL(url);
   }
 
-  // Shared Rich Unit Content Renderer (used by BOTH Mandatory Course Screen & Unlocked Lessons Screen)
-  renderUnitContentInto(bodyEl, unit, partsRowsEl = null) {
+  getUnitPageIndex(unitId, totalPages = 1) {
+    const raw = this.lessonPageMap[unitId] ?? 0;
+    const clamped = Math.max(0, Math.min(Math.max(0, totalPages - 1), raw));
+    if (!this.lessonVisitedMap[unitId]) this.lessonVisitedMap[unitId] = {};
+    this.lessonVisitedMap[unitId][clamped] = true;
+    return clamped;
+  }
+
+  setUnitPageIndex(unitId, idx, totalPages = 1) {
+    const clamped = Math.max(0, Math.min(Math.max(0, totalPages - 1), idx));
+    this.lessonPageMap[unitId] = clamped;
+    if (!this.lessonVisitedMap[unitId]) this.lessonVisitedMap[unitId] = {};
+    this.lessonVisitedMap[unitId][clamped] = true;
+    return clamped;
+  }
+
+  scrollLessonContainerTop() {
+    ['.course-screen', '.lessons-screen'].forEach(sel => {
+      const el = document.querySelector(sel);
+      if (el) el.scrollTop = 0;
+    });
+  }
+
+  // Shared Rich Multi-Page E-Book Unit Content Renderer (used by BOTH Mandatory Course Screen & Unlocked Lessons Screen)
+  renderUnitContentInto(bodyEl, unit, partsRowsEl = null, opts = {}) {
+    if (partsRowsEl) partsRowsEl.style.display = 'none';
+
+    const pages = Array.isArray(unit.pages) && unit.pages.length > 0 ? unit.pages : null;
+    const totalPages = pages ? pages.length : 1;
+    const currentPageIdx = pages ? this.getUnitPageIndex(unit.id, totalPages) : 0;
+    const activePage = pages ? pages[currentPageIdx] : null;
+    const visitedMap = this.lessonVisitedMap[unit.id] || {};
+    const pctProgress = Math.round(((currentPageIdx + 1) / totalPages) * 100);
+
     bodyEl.innerHTML = `
       <div class="unit-banner">
-        <small>${unit.num} · ${unit.enTitle}</small>
+        <div class="unit-banner-top-row">
+          <small>${unit.num} · ${unit.enTitle}</small>
+          ${pages ? `<span class="unit-pages-count-pill">📚 บทเรียน ${totalPages} หน้า · กำลังอ่านหน้า ${currentPageIdx + 1}/${totalPages}</span>` : ''}
+        </div>
         <h3>${unit.title}</h3>
         <p>${unit.summary}</p>
       </div>
     `;
 
-    if (unit.isDynamicPartsUnit) {
-      const listTarget = partsRowsEl || document.createElement('div');
-      listTarget.className = 'lesson-rows-container';
-      listTarget.style.display = 'flex';
-      listTarget.innerHTML = '';
-      for (const partKey in DRONE_PARTS) {
-        const partDef = DRONE_PARTS[partKey];
-        const selectedOptId = this.assembly[partKey];
-        const selectedOpt = selectedOptId ? partDef.options.find(o => o.id === selectedOptId) : null;
-        const row = document.createElement('div');
-        row.className = 'lesson-row-card';
-        row.innerHTML = `
-          <div class="lesson-part-number">${partDef.num} ${partDef.name}</div>
-          <div class="lesson-part-choice">${selectedOpt ? selectedOpt.name : '— ชิ้นส่วนหลัก —'}</div>
-          <div class="lesson-part-text">
-            <div>${partDef.lesson}</div>
-            ${selectedOpt ? `<div class="lesson-part-example"><b>ตัวอย่างรุ่นในชุดปัจจุบัน (${selectedOpt.name}):</b> ${selectedOpt.lesson}</div>` : ''}
-          </div>
+    // Multi-Page E-Book Tab Strip + Progress Bar
+    if (pages && totalPages > 1) {
+      const navWrap = document.createElement('div');
+      navWrap.className = 'lesson-page-tabs-wrap';
+      const tabsHtml = pages.map((p, idx) => {
+        const isActive = idx === currentPageIdx;
+        const isVisited = Boolean(visitedMap[idx]);
+        const statusMark = isActive ? 'กำลังอ่าน' : (isVisited ? '✓ อ่านแล้ว' : `หน้า ${idx + 1}`);
+        return `
+          <button type="button" class="lesson-page-tab ${isActive ? 'active' : (isVisited ? 'visited' : '')}" data-page-idx="${idx}">
+            <span class="page-tab-num">หน้า ${idx + 1}/${totalPages}</span>
+            <span class="page-tab-title">${p.tabTitle || p.title}</span>
+            <span class="page-tab-status">${statusMark}</span>
+          </button>
         `;
-        listTarget.appendChild(row);
-      }
-      if (!partsRowsEl) bodyEl.appendChild(listTarget);
-      return;
+      }).join('');
+      navWrap.innerHTML = `
+        <div class="lesson-page-progress-track">
+          <div class="lesson-page-progress-fill" style="width:${pctProgress}%;"></div>
+        </div>
+        <div class="lesson-page-tabs-grid">${tabsHtml}</div>
+      `;
+      navWrap.querySelectorAll('.lesson-page-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetIdx = parseInt(btn.dataset.pageIdx, 10);
+          if (Number.isNaN(targetIdx) || targetIdx === currentPageIdx) return;
+          this.setUnitPageIndex(unit.id, targetIdx, totalPages);
+          this.playUiTone(620, 0.05, 'triangle', 0.04);
+          if (typeof opts.onPageChange === 'function') opts.onPageChange(targetIdx);
+        });
+      });
+      bodyEl.appendChild(navWrap);
     }
 
-    if (partsRowsEl) partsRowsEl.style.display = 'none';
+    // Active Page Header + Clear 1-Line Learning Goal
+    if (activePage) {
+      const pageHead = document.createElement('div');
+      pageHead.className = 'lesson-page-header';
+      pageHead.innerHTML = `
+        <div class="lesson-page-header-badge">หน้า ${currentPageIdx + 1} จาก ${totalPages}</div>
+        <h4>${activePage.title}</h4>
+        ${activePage.goal ? `<p class="lesson-page-goal">🎯 <b>เป้าหมายหน้านี้:</b> ${activePage.goal}</p>` : ''}
+      `;
+      bodyEl.appendChild(pageHead);
+    }
 
     const buildInlineFigureHTML = (fig, isWide = false) => {
       const legendsHtml = fig.legends
@@ -2303,259 +2372,425 @@ class DroneApp {
       `;
     };
 
-    const appendSections = (secList) => {
-      if (!secList || !secList.length) return;
-      secList.forEach(sec => {
-        const card = document.createElement('div');
-        card.className = 'unit-section-card';
-        const bodyHtml = sec.body ? `<p>${sec.body}</p>` : '';
-        const bulletsHtml = sec.bullets ? `<ul>${sec.bullets.map(b => `<li>${b}</li>`).join('')}</ul>` : '';
-        const calloutHtml = sec.callout ? `<div class="section-callout-box">${sec.callout}</div>` : '';
+    const renderSectionCard = (sec) => {
+      const card = document.createElement('div');
+      card.className = 'unit-section-card';
+      const bodyHtml = sec.body ? `<p>${sec.body}</p>` : '';
+      const bulletsHtml = sec.bullets ? `<ul>${sec.bullets.map(b => `<li>${b}</li>`).join('')}</ul>` : '';
+      const calloutHtml = sec.callout ? `<div class="section-callout-box">${sec.callout}</div>` : '';
 
-        let inner = `<h4>${sec.heading}</h4>`;
-        if (sec.figure && sec.figure.wide) {
-          inner += bodyHtml + buildInlineFigureHTML(sec.figure, true) + bulletsHtml + calloutHtml;
-        } else if (sec.figure) {
-          inner += `
-            <div class="section-split-layout">
-              <div class="section-text-col">${bodyHtml}${bulletsHtml}${calloutHtml}</div>
-              <div class="section-figure-col">${buildInlineFigureHTML(sec.figure, false)}</div>
-            </div>
-          `;
-        } else if (sec.figures && sec.figures.length > 0) {
-          inner += `
-            ${bodyHtml}${bulletsHtml}${calloutHtml}
-            <div class="section-figures-row">
-              ${sec.figures.map(f => buildInlineFigureHTML(f, false)).join('')}
-            </div>
-          `;
-        } else {
-          inner += bodyHtml + bulletsHtml + calloutHtml;
-        }
-        card.innerHTML = inner;
-        bodyEl.appendChild(card);
-      });
+      let inner = `<h4>${sec.heading}</h4>`;
+      if (sec.figure && sec.figure.wide) {
+        inner += bodyHtml + buildInlineFigureHTML(sec.figure, true) + bulletsHtml + calloutHtml;
+      } else if (sec.figure) {
+        inner += `
+          <div class="section-split-layout">
+            <div class="section-text-col">${bodyHtml}${bulletsHtml}${calloutHtml}</div>
+            <div class="section-figure-col">${buildInlineFigureHTML(sec.figure, false)}</div>
+          </div>
+        `;
+      } else if (sec.figures && sec.figures.length > 0) {
+        inner += `
+          ${bodyHtml}${bulletsHtml}${calloutHtml}
+          <div class="section-figures-row">
+            ${sec.figures.map(f => buildInlineFigureHTML(f, false)).join('')}
+          </div>
+        `;
+      } else {
+        inner += bodyHtml + bulletsHtml + calloutHtml;
+      }
+      card.innerHTML = inner;
+      bodyEl.appendChild(card);
     };
 
-    // Optional top-level gallery if any unit defines unit.illustrations
-    if (unit.illustrations && unit.illustrations.length > 0) {
-      const figGrid = document.createElement('div');
-      figGrid.className = `lesson-illustrations-grid ${unit.illustrations.length === 1 ? 'single-hero' : ''}`;
-      unit.illustrations.forEach(fig => {
-        const card = document.createElement('figure');
-        card.className = 'lesson-figure-card';
-        const legendsHtml = fig.legends
-          ? `<div class="lesson-fig-legends">${fig.legends.map(l => `
-              <span class="lesson-fig-legend-item">
-                <i style="background:${l.color};"></i>
-                <span>${l.text}</span>
-              </span>
-            `).join('')}</div>`
-          : '';
-        card.innerHTML = `
-          <div class="lesson-fig-media">
-            <img src="${fig.src}" alt="${fig.title}" loading="eager" />
-            ${fig.badge ? `<span class="lesson-fig-badge">${fig.badge}</span>` : ''}
-          </div>
-          <figcaption class="lesson-fig-caption">
-            <h4>${fig.title}</h4>
-            <p>${fig.caption}</p>
-            ${legendsHtml}
-          </figcaption>
-        `;
-        figGrid.appendChild(card);
-      });
-      bodyEl.appendChild(figGrid);
-    }
-
-    if (unit.timeline && unit.timeline.length > 0) {
-      if (unit.timelineHeading) {
-        const tlH = document.createElement('h4');
-        tlH.className = 'led-subsection-heading';
-        tlH.innerText = `⏳ ${unit.timelineHeading}`;
-        bodyEl.appendChild(tlH);
+    const renderBlock = (block) => {
+      if (!block) return;
+      if (block.type === 'section') {
+        renderSectionCard(block);
+        return;
       }
-      const tlGrid = document.createElement('div');
-      tlGrid.className = 'lesson-timeline-grid';
-      unit.timeline.forEach(item => {
-        const card = document.createElement('div');
-        card.className = 'lesson-timeline-card';
-        card.innerHTML = `
-          <span class="timeline-era-pill">${item.era}</span>
-          <h4>${item.title}</h4>
-          <p>${item.desc}</p>
-        `;
-        tlGrid.appendChild(card);
-      });
-      bodyEl.appendChild(tlGrid);
-    }
 
-    // For Unit 3 (12 General Parts): show intro Section 3.1 (Exploded Anatomy) BEFORE the 12 part cards!
-    const hasLeadingPartIntro = Boolean(unit.partCards && unit.partCards.length > 0 && unit.sections && unit.sections.length > 0);
-    if (hasLeadingPartIntro) {
-      appendSections([unit.sections[0]]);
-    }
-
-    if (unit.partCards && unit.partCards.length > 0) {
-      if (unit.partCardsHeading) {
-        const pcH = document.createElement('h4');
-        pcH.className = 'led-subsection-heading';
-        pcH.innerText = `🧩 ${unit.partCardsHeading}`;
-        bodyEl.appendChild(pcH);
+      if (block.type === 'timeline') {
+        const wrap = document.createElement('div');
+        wrap.className = 'lesson-block-group';
+        if (block.heading) {
+          wrap.innerHTML += `<h4 class="led-subsection-heading">⏳ ${block.heading}</h4>`;
+        }
+        if (block.intro) {
+          wrap.innerHTML += `<p class="lesson-block-intro">${block.intro}</p>`;
+        }
+        const tlGrid = document.createElement('div');
+        tlGrid.className = 'lesson-timeline-grid';
+        (block.items || []).forEach(item => {
+          const card = document.createElement('div');
+          card.className = `lesson-timeline-card ${item.image ? 'has-media' : ''}`;
+          card.innerHTML = item.image
+            ? `
+              <div class="timeline-card-media">
+                <img src="${item.image}" alt="${item.title}" loading="eager" />
+                <span class="timeline-era-pill">${item.era}</span>
+              </div>
+              <div class="timeline-card-body">
+                <h4>${item.title}</h4>
+                <p>${item.desc}</p>
+              </div>
+            `
+            : `
+              <span class="timeline-era-pill">${item.era}</span>
+              <h4>${item.title}</h4>
+              <p>${item.desc}</p>
+            `;
+          tlGrid.appendChild(card);
+        });
+        wrap.appendChild(tlGrid);
+        bodyEl.appendChild(wrap);
+        return;
       }
-      const pcGrid = document.createElement('div');
-      pcGrid.className = 'part-overview-grid';
-      unit.partCards.forEach(item => {
-        const card = document.createElement('div');
-        card.className = 'part-overview-card';
-        card.innerHTML = `
-          <div class="part-overview-top">
-            <span class="part-overview-num">${item.num}</span>
-            <span class="part-overview-group">${item.group}</span>
-          </div>
-          <h4>${item.name}</h4>
-          <p class="part-overview-sum">${item.summary}</p>
-          <p class="part-overview-det">${item.detail}</p>
-        `;
-        pcGrid.appendChild(card);
-      });
-      bodyEl.appendChild(pcGrid);
-    }
 
-    if (unit.cards) {
-      const grid = document.createElement('div');
-      grid.className = 'drone-types-grid';
-      unit.cards.forEach(c => {
-        const card = document.createElement('div');
-        card.className = 'drone-type-card';
-        card.innerHTML = `
-          ${c.image ? `<div class="drone-type-visual"><img src="${c.image}" alt="${c.name}" loading="eager" /><span class="type-tag">${c.tag}</span></div>` : `<span class="type-tag">${c.tag}</span>`}
-          <div class="drone-type-body">
-            <h4>${c.name}</h4>
-            ${c.altitudeLimit ? `<p><b>เพดานบินจริง:</b> ${c.altitudeLimit}</p>` : ''}
-            <p><b>จุดเด่น:</b> ${c.pros}</p>
-            <p><b>ข้อจำกัด:</b> ${c.cons}</p>
-            <p><b>การใช้งาน:</b> ${c.useCase}</p>
-            ${c.photoCredit ? `<span class="drone-photo-credit">${c.photoCredit}</span>` : ''}
-          </div>
-        `;
-        grid.appendChild(card);
-      });
-      bodyEl.appendChild(grid);
-    }
-
-    if (unit.isThaiLawUnit && typeof evaluateThailandDroneLaw === 'function') {
-      const stats = calculateDroneStats(this.assembly);
-      const law = evaluateThailandDroneLaw(stats);
-      const liveBox = document.createElement('div');
-      liveBox.className = 'law-live-check-card';
-      liveBox.innerHTML = `
-        <div class="law-live-head">
-          <div>
-            <span class="law-live-kicker">⚖️ วิเคราะห์กฎหมายไทยแบบ Real-Time จากโดรนมาตรฐาน/ชุดที่คุณประกอบ</span>
-            <h4>น้ำหนักรวม ${law.weightKg} กก. · ${law.weightClassLabel}</h4>
-          </div>
-          <span class="badge-tag ${law.needCAAT ? 'warning' : 'success'}">${law.needCAAT ? 'ต้องขึ้นทะเบียน กสทช. + กพท.' : 'ขึ้นทะเบียน กสทช.'}</span>
-        </div>
-        <p class="law-live-summary">${law.summaryShort}</p>
-        <div class="law-live-chips">
-          <span class="law-chip">🏛️ กสทช.: ภายใน 30 วัน</span>
-          <span class="law-chip">${law.needCAAT ? '📋 กพท. (CAAT): บังคับขึ้นทะเบียน + ประกัน ≥ 1 ล้านบาท' : '📋 กพท.: ยกเว้นสันทนาการ (ไร้กล้อง ≤ 2 กก.)'}</span>
-          <span class="law-chip">👥 ห่างบุคคล/อาคาร ≥ ${law.minHorizDistanceM} ม.</span>
-          <span class="law-chip">📏 เพดานบิน ≤ 90 ม.</span>
-          <span class="law-chip">✈️ ห่างสนามบิน ≥ 9 กม.</span>
-        </div>
-      `;
-      bodyEl.appendChild(liveBox);
-    }
-
-    if (unit.lawRulesGrid) {
-      const rulesGrid = document.createElement('div');
-      rulesGrid.className = 'law-rules-grid';
-      unit.lawRulesGrid.forEach(r => {
-        const card = document.createElement('div');
-        card.className = 'law-rule-card';
-        card.innerHTML = `
-          <div class="law-rule-top">
-            <span class="law-rule-icon">${r.icon}</span>
-            <span class="law-rule-badge">${r.badge}</span>
-          </div>
-          <h4>${r.title}</h4>
-          <p>${r.desc}</p>
-        `;
-        rulesGrid.appendChild(card);
-      });
-      bodyEl.appendChild(rulesGrid);
-    }
-
-    if (unit.comparisonTable && unit.comparisonTable.headers && unit.comparisonTable.rows) {
-      const tblWrap = document.createElement('div');
-      tblWrap.className = 'lesson-table-card';
-      const thHtml = unit.comparisonTable.headers.map(h => `<th>${h}</th>`).join('');
-      const trHtml = unit.comparisonTable.rows.map(row => `
-        <tr>${row.map((cell, ci) => `<td${ci === 0 ? ' class="col-strong"' : ''}>${cell}</td>`).join('')}</tr>
-      `).join('');
-      tblWrap.innerHTML = `
-        <h4>📊 ${unit.comparisonTable.heading}</h4>
-        <div class="lesson-table-scroll">
-          <table class="lesson-compare-table">
-            <thead><tr>${thHtml}</tr></thead>
-            <tbody>${trHtml}</tbody>
-          </table>
-        </div>
-      `;
-      bodyEl.appendChild(tblWrap);
-    }
-
-    if (unit.lawPenalties) {
-      const penTitle = document.createElement('div');
-      penTitle.className = 'law-penalty-heading';
-      penTitle.innerText = '🚨 บทลงโทษตามกฎหมายไทย (แยกตามหน่วยงาน — โทษร้ายแรงห้ามละเลย)';
-      bodyEl.appendChild(penTitle);
-
-      const penGrid = document.createElement('div');
-      penGrid.className = 'law-penalties-grid';
-      unit.lawPenalties.forEach(item => {
-        const card = document.createElement('div');
-        card.className = 'law-penalty-card';
-        card.innerHTML = `
-          <div class="law-penalty-agency">${item.agency}</div>
-          <div class="law-penalty-act">${item.act}</div>
-          <p class="law-penalty-offense"><b>ความผิด:</b> ${item.offense}</p>
-          <div class="law-penalty-punish">⚖️ ${item.penalty}</div>
-        `;
-        penGrid.appendChild(card);
-      });
-      bodyEl.appendChild(penGrid);
-    }
-
-    appendSections(hasLeadingPartIntro ? unit.sections.slice(1) : unit.sections);
-
-    if (unit.ledLegend) {
-      if (unit.ledSectionHeading) {
-        const ledH = document.createElement('h4');
-        ledH.className = 'led-subsection-heading';
-        ledH.innerText = unit.ledSectionHeading;
-        bodyEl.appendChild(ledH);
+      if (block.type === 'pillars') {
+        const wrap = document.createElement('div');
+        wrap.className = 'lesson-block-group';
+        if (block.heading) {
+          wrap.innerHTML += `<h4 class="led-subsection-heading">${block.heading}</h4>`;
+        }
+        if (block.intro) {
+          wrap.innerHTML += `<p class="lesson-block-intro">${block.intro}</p>`;
+        }
+        const grid = document.createElement('div');
+        grid.className = `lesson-pillars-grid cols-${block.columns === 2 ? '2' : '3'}`;
+        (block.items || []).forEach(item => {
+          const card = document.createElement('div');
+          card.className = 'lesson-pillar-card';
+          card.innerHTML = `
+            <div class="pillar-card-top">
+              <span class="pillar-card-icon">${item.icon || '✦'}</span>
+              ${item.badge ? `<span class="pillar-card-badge">${item.badge}</span>` : ''}
+            </div>
+            <h5>${item.title}</h5>
+            <p>${item.desc}</p>
+          `;
+          grid.appendChild(card);
+        });
+        wrap.appendChild(grid);
+        bodyEl.appendChild(wrap);
+        return;
       }
-      const ledGrid = document.createElement('div');
-      ledGrid.className = 'led-legend-grid';
-      unit.ledLegend.forEach(item => {
-        const card = document.createElement('div');
-        card.className = 'led-legend-card';
-        card.innerHTML = `
-          <div class="led-legend-swatch" style="background:${item.color}; box-shadow:0 0 12px ${item.color};"></div>
-          <div>
-            <h4>${item.icon} ${item.name}</h4>
-            <p>${item.meaning}</p>
+
+      if (block.type === 'droneCards') {
+        const wrap = document.createElement('div');
+        wrap.className = 'lesson-block-group';
+        if (block.heading) wrap.innerHTML += `<h4 class="led-subsection-heading">${block.heading}</h4>`;
+        if (block.intro) wrap.innerHTML += `<p class="lesson-block-intro">${block.intro}</p>`;
+        const grid = document.createElement('div');
+        grid.className = 'drone-types-grid';
+        (block.items || []).forEach(c => {
+          const card = document.createElement('div');
+          card.className = 'drone-type-card';
+          card.innerHTML = `
+            ${c.image ? `<div class="drone-type-visual"><img src="${c.image}" alt="${c.name}" loading="eager" /><span class="type-tag">${c.tag}</span></div>` : `<span class="type-tag">${c.tag}</span>`}
+            <div class="drone-type-body">
+              <h4>${c.name}</h4>
+              ${c.altitudeLimit ? `<p><b>เพดานบินจริง:</b> ${c.altitudeLimit}</p>` : ''}
+              <p><b>จุดเด่น:</b> ${c.pros}</p>
+              <p><b>ข้อจำกัด:</b> ${c.cons}</p>
+              <p><b>การใช้งาน:</b> ${c.useCase}</p>
+              ${c.photoCredit ? `<span class="drone-photo-credit">${c.photoCredit}</span>` : ''}
+            </div>
+          `;
+          grid.appendChild(card);
+        });
+        wrap.appendChild(grid);
+        bodyEl.appendChild(wrap);
+        return;
+      }
+
+      if (block.type === 'partCards') {
+        const wrap = document.createElement('div');
+        wrap.className = 'lesson-block-group';
+        if (block.heading) wrap.innerHTML += `<h4 class="led-subsection-heading">🧩 ${block.heading}</h4>`;
+        if (block.intro) wrap.innerHTML += `<p class="lesson-block-intro">${block.intro}</p>`;
+        const pcGrid = document.createElement('div');
+        pcGrid.className = 'part-overview-grid';
+        (block.items || []).forEach(item => {
+          const card = document.createElement('div');
+          card.className = 'part-overview-card';
+          card.innerHTML = `
+            <div class="part-overview-top">
+              <span class="part-overview-num">${item.num}</span>
+              <span class="part-overview-group">${item.group}</span>
+            </div>
+            <h4>${item.name}</h4>
+            <p class="part-overview-sum">${item.summary}</p>
+            <p class="part-overview-det">${item.detail}</p>
+          `;
+          pcGrid.appendChild(card);
+        });
+        wrap.appendChild(pcGrid);
+        bodyEl.appendChild(wrap);
+        return;
+      }
+
+      if (block.type === 'table') {
+        const tblWrap = document.createElement('div');
+        tblWrap.className = 'lesson-table-card';
+        const thHtml = (block.headers || []).map(h => `<th>${h}</th>`).join('');
+        const trHtml = (block.rows || []).map(row => `
+          <tr>${row.map((cell, ci) => `<td${ci === 0 ? ' class="col-strong"' : ''}>${cell}</td>`).join('')}</tr>
+        `).join('');
+        tblWrap.innerHTML = `
+          <h4>📊 ${block.heading}</h4>
+          ${block.intro ? `<p class="lesson-table-intro">${block.intro}</p>` : ''}
+          <div class="lesson-table-scroll">
+            <table class="lesson-compare-table">
+              <thead><tr>${thHtml}</tr></thead>
+              <tbody>${trHtml}</tbody>
+            </table>
           </div>
         `;
-        ledGrid.appendChild(card);
-      });
-      bodyEl.appendChild(ledGrid);
+        bodyEl.appendChild(tblWrap);
+        return;
+      }
+
+      if (block.type === 'workedExample') {
+        const card = document.createElement('div');
+        card.className = 'lesson-worked-card';
+        const stepsHtml = (block.steps || []).map(st => `
+          <div class="worked-step-row">
+            <span class="worked-step-pill">${st.step}</span>
+            <div class="worked-step-body">
+              <h5>${st.title}</h5>
+              <div class="worked-formula-line">${st.formula}</div>
+              <div class="worked-result-line">✓ ${st.result}</div>
+            </div>
+          </div>
+        `).join('');
+        card.innerHTML = `
+          <h4>🧮 ${block.heading}</h4>
+          ${block.intro ? `<p class="worked-intro">${block.intro}</p>` : ''}
+          <div class="worked-steps-list">${stepsHtml}</div>
+          ${block.note ? `<div class="section-callout-box">${block.note}</div>` : ''}
+        `;
+        bodyEl.appendChild(card);
+        return;
+      }
+
+      if (block.type === 'ledLegend') {
+        const wrap = document.createElement('div');
+        wrap.className = 'lesson-block-group';
+        if (block.heading) wrap.innerHTML += `<h4 class="led-subsection-heading">${block.heading}</h4>`;
+        if (block.intro) wrap.innerHTML += `<p class="lesson-block-intro">${block.intro}</p>`;
+        const ledGrid = document.createElement('div');
+        ledGrid.className = 'led-legend-grid';
+        (block.items || []).forEach(item => {
+          const card = document.createElement('div');
+          card.className = 'led-legend-card';
+          card.innerHTML = `
+            <div class="led-legend-swatch" style="background:${item.color}; box-shadow:0 0 12px ${item.color};"></div>
+            <div>
+              <h4>${item.icon} ${item.name}</h4>
+              <p>${item.meaning}</p>
+            </div>
+          `;
+          ledGrid.appendChild(card);
+        });
+        wrap.appendChild(ledGrid);
+        bodyEl.appendChild(wrap);
+        return;
+      }
+
+      if (block.type === 'lawLiveCheck' && typeof evaluateThailandDroneLaw === 'function') {
+        const stats = calculateDroneStats(this.assembly);
+        const law = evaluateThailandDroneLaw(stats);
+        const liveBox = document.createElement('div');
+        liveBox.className = 'law-live-check-card';
+        liveBox.innerHTML = `
+          <div class="law-live-head">
+            <div>
+              <span class="law-live-kicker">⚖️ วิเคราะห์กฎหมายไทยแบบ Real-Time จากโดรนมาตรฐาน/ชุดที่คุณประกอบ</span>
+              <h4>น้ำหนักรวม ${law.weightKg} กก. · ${law.weightClassLabel}</h4>
+            </div>
+            <span class="badge-tag ${law.needCAAT ? 'warning' : 'success'}">${law.needCAAT ? 'ต้องขึ้นทะเบียน กสทช. + กพท.' : 'ขึ้นทะเบียน กสทช.'}</span>
+          </div>
+          <p class="law-live-summary">${law.summaryShort}</p>
+          <div class="law-live-chips">
+            <span class="law-chip">🏛️ กสทช.: ภายใน 30 วัน</span>
+            <span class="law-chip">${law.needCAAT ? '📋 กพท. (CAAT): บังคับขึ้นทะเบียน + ประกัน ≥ 1 ล้านบาท' : '📋 กพท.: ยกเว้นสันทนาการ (ไร้กล้อง ≤ 2 กก.)'}</span>
+            <span class="law-chip">👥 ห่างบุคคล/อาคาร ≥ ${law.minHorizDistanceM} ม.</span>
+            <span class="law-chip">📏 เพดานบิน ≤ 90 ม.</span>
+            <span class="law-chip">✈️ ห่างสนามบิน ≥ 9 กม.</span>
+          </div>
+        `;
+        bodyEl.appendChild(liveBox);
+        return;
+      }
+
+      if (block.type === 'lawRules') {
+        const wrap = document.createElement('div');
+        wrap.className = 'lesson-block-group';
+        if (block.heading) wrap.innerHTML += `<h4 class="led-subsection-heading">📋 ${block.heading}</h4>`;
+        const rulesGrid = document.createElement('div');
+        rulesGrid.className = 'law-rules-grid';
+        (block.items || []).forEach(r => {
+          const card = document.createElement('div');
+          card.className = 'law-rule-card';
+          card.innerHTML = `
+            <div class="law-rule-top">
+              <span class="law-rule-icon">${r.icon}</span>
+              <span class="law-rule-badge">${r.badge}</span>
+            </div>
+            <h4>${r.title}</h4>
+            <p>${r.desc}</p>
+          `;
+          rulesGrid.appendChild(card);
+        });
+        wrap.appendChild(rulesGrid);
+        bodyEl.appendChild(wrap);
+        return;
+      }
+
+      if (block.type === 'lawPenalties') {
+        const wrap = document.createElement('div');
+        wrap.className = 'lesson-block-group';
+        const penTitle = document.createElement('div');
+        penTitle.className = 'law-penalty-heading';
+        penTitle.innerText = `🚨 ${block.heading || 'บทลงโทษตามกฎหมายไทย'}`;
+        wrap.appendChild(penTitle);
+        if (block.intro) {
+          const introP = document.createElement('p');
+          introP.className = 'lesson-block-intro';
+          introP.innerText = block.intro;
+          wrap.appendChild(introP);
+        }
+        const penGrid = document.createElement('div');
+        penGrid.className = 'law-penalties-grid';
+        (block.items || []).forEach(item => {
+          const card = document.createElement('div');
+          card.className = 'law-penalty-card';
+          card.innerHTML = `
+            <div class="law-penalty-agency">${item.agency}</div>
+            <div class="law-penalty-act">${item.act}</div>
+            <p class="law-penalty-offense"><b>ความผิด:</b> ${item.offense}</p>
+            <div class="law-penalty-punish">⚖️ ${item.penalty}</div>
+          `;
+          penGrid.appendChild(card);
+        });
+        wrap.appendChild(penGrid);
+        bodyEl.appendChild(wrap);
+        return;
+      }
+
+      if (block.type === 'mythFact') {
+        const wrap = document.createElement('div');
+        wrap.className = 'lesson-block-group';
+        if (block.heading) wrap.innerHTML += `<h4 class="led-subsection-heading">⚖️ ${block.heading}</h4>`;
+        if (block.intro) wrap.innerHTML += `<p class="lesson-block-intro">${block.intro}</p>`;
+        const list = document.createElement('div');
+        list.className = 'lesson-myth-fact-list';
+        (block.items || []).forEach((item, idx) => {
+          const row = document.createElement('div');
+          row.className = 'myth-fact-card';
+          row.innerHTML = `
+            <div class="myth-side">
+              <span class="myth-badge">❌ ความเข้าใจผิด #${idx + 1}</span>
+              <p>${item.myth}</p>
+            </div>
+            <div class="fact-side">
+              <span class="fact-badge">✅ ข้อเท็จจริงตามกฎหมายไทย</span>
+              <p>${item.fact}</p>
+            </div>
+          `;
+          list.appendChild(row);
+        });
+        wrap.appendChild(list);
+        bodyEl.appendChild(wrap);
+      }
+    };
+
+    if (activePage && Array.isArray(activePage.blocks)) {
+      activePage.blocks.forEach(renderBlock);
+
+      // Page Key Takeaway Summary Card
+      if (Array.isArray(activePage.takeaways) && activePage.takeaways.length > 0) {
+        const tkCard = document.createElement('div');
+        tkCard.className = 'lesson-takeaway-card';
+        tkCard.innerHTML = `
+          <h5>📌 สรุปประเด็นสำคัญ หน้า ${currentPageIdx + 1}/${totalPages}</h5>
+          <ul>${activePage.takeaways.map(t => `<li>${t}</li>`).join('')}</ul>
+        `;
+        bodyEl.appendChild(tkCard);
+      }
+
+      // Bottom E-Book Prev / Dots / Next Navigation Footer
+      if (totalPages > 1) {
+        const isFirst = currentPageIdx === 0;
+        const isLast = currentPageIdx === totalPages - 1;
+        const navFooter = document.createElement('div');
+        navFooter.className = 'lesson-page-nav-footer';
+
+        const dotsHtml = pages.map((_, idx) => `
+          <button type="button" class="lesson-page-dot ${idx === currentPageIdx ? 'active' : (visitedMap[idx] ? 'visited' : '')}" data-page-idx="${idx}" title="ไปที่หน้า ${idx + 1}">
+            ${idx + 1}
+          </button>
+        `).join('');
+
+        let rightBtnHtml = '';
+        if (!isLast) {
+          rightBtnHtml = `<button type="button" class="btn-header-action primary" id="btn-lesson-next-page">อ่านต่อหน้า ${currentPageIdx + 2}/${totalPages} →</button>`;
+        } else if (!opts.isCourseMode && typeof opts.onFinalNext === 'function') {
+          rightBtnHtml = `<button type="button" class="btn-header-action primary" id="btn-lesson-final-next">${opts.finalNextLabel || 'ไปหน่วยถัดไป →'}</button>`;
+        } else {
+          rightBtnHtml = `<span class="lesson-completed-pill">✓ อ่านครบทั้ง ${totalPages} หน้าของ${unit.num}แล้ว</span>`;
+        }
+
+        navFooter.innerHTML = `
+          <button type="button" class="btn-header-action" id="btn-lesson-prev-page" ${isFirst ? 'disabled' : ''}>
+            ← ${isFirst ? 'หน้าแรก' : `ย้อนกลับหน้า ${currentPageIdx}/${totalPages}`}
+          </button>
+          <div class="lesson-page-nav-center">
+            <span class="lesson-page-counter-label">หน้า ${currentPageIdx + 1} / ${totalPages}</span>
+            <div class="lesson-page-dots">${dotsHtml}</div>
+          </div>
+          <div class="lesson-page-nav-right">${rightBtnHtml}</div>
+        `;
+
+        const prevBtn = navFooter.querySelector('#btn-lesson-prev-page');
+        if (prevBtn && !isFirst) {
+          prevBtn.addEventListener('click', () => {
+            const nextIdx = this.setUnitPageIndex(unit.id, currentPageIdx - 1, totalPages);
+            this.playUiTone(520, 0.05, 'triangle', 0.04);
+            if (typeof opts.onPageChange === 'function') opts.onPageChange(nextIdx);
+          });
+        }
+        const nextBtn = navFooter.querySelector('#btn-lesson-next-page');
+        if (nextBtn) {
+          nextBtn.addEventListener('click', () => {
+            const nextIdx = this.setUnitPageIndex(unit.id, currentPageIdx + 1, totalPages);
+            this.playUiTone(680, 0.06, 'triangle', 0.045);
+            if (typeof opts.onPageChange === 'function') opts.onPageChange(nextIdx);
+          });
+        }
+        const finalNextBtn = navFooter.querySelector('#btn-lesson-final-next');
+        if (finalNextBtn && typeof opts.onFinalNext === 'function') {
+          finalNextBtn.addEventListener('click', () => {
+            this.playUiTone(720, 0.06, 'triangle', 0.045);
+            opts.onFinalNext();
+          });
+        }
+        navFooter.querySelectorAll('.lesson-page-dot').forEach(dot => {
+          dot.addEventListener('click', () => {
+            const targetIdx = parseInt(dot.dataset.pageIdx, 10);
+            if (Number.isNaN(targetIdx) || targetIdx === currentPageIdx) return;
+            this.setUnitPageIndex(unit.id, targetIdx, totalPages);
+            this.playUiTone(620, 0.05, 'triangle', 0.04);
+            if (typeof opts.onPageChange === 'function') opts.onPageChange(targetIdx);
+          });
+        });
+
+        bodyEl.appendChild(navFooter);
+      }
     }
 
-    appendSections(unit.postLedSections);
+    return { currentPageIdx, totalPages, isLastPage: currentPageIdx >= totalPages - 1 };
   }
 
   buildFiveUnitScoreTableHTML() {
@@ -2754,33 +2989,22 @@ class DroneApp {
       courseScreenEl.classList.toggle('course-kahoot-active', isActiveKahootQuiz);
     }
 
-    // 4A. STAGE: LESSON CONTENT
+    // 4A. STAGE: LESSON CONTENT (Multi-Page E-Book Flow)
     if (stage === 'lesson') {
       const contentWrap = document.createElement('div');
       contentWrap.style.display = 'flex';
       contentWrap.style.flexDirection = 'column';
-      contentWrap.style.gap = '14px';
-      this.renderUnitContentInto(contentWrap, unit);
+      contentWrap.style.gap = '18px';
+      const pageState = this.renderUnitContentInto(contentWrap, unit, null, {
+        isCourseMode: true,
+        onPageChange: () => {
+          this.scrollLessonContainerTop();
+          this.renderCourseScreen();
+        }
+      });
       bodyEl.appendChild(contentWrap);
 
-      const nextDesc = activeIdx < LEARNING_UNITS.length - 1
-        ? `ผ่านไปทำแบบทดสอบก่อนเรียน ${LEARNING_UNITS[activeIdx + 1].num}`
-        : 'ปลดล็อกเกมจำลองการบินอย่างอิสระ';
-
-      const footerCta = document.createElement('div');
-      footerCta.className = 'course-lesson-footer-cta';
-      footerCta.innerHTML = `
-        <div>
-          <h4>✅ เรียนเนื้อหา${unit.num}จบแล้วใช่ไหม?</h4>
-          <p>ขั้นต่อไปคือทำแบบทดสอบหลังเรียน ${unit.num} (10 ข้อ) — ต้องทำได้อย่างน้อย <b>${passScore} / 10 คะแนน</b> จึงจะ${nextDesc}ได้</p>
-        </div>
-        <button type="button" class="btn-header-action primary" id="btn-course-start-post">
-          📝 ไปทำแบบทดสอบหลังเรียน ${unit.num} (10 ข้อ) →
-        </button>
-      `;
-      bodyEl.appendChild(footerCta);
-
-      footerCta.querySelector('#btn-course-start-post').addEventListener('click', () => {
+      const startPostTest = () => {
         this.clearKahootTimer();
         uProg.lessonDone = true;
         this.courseProgress.currentStage = 'post';
@@ -2791,7 +3015,36 @@ class DroneApp {
         this.saveCourseProgress();
         this.scrollCourseTop();
         this.renderCourseScreen();
-      });
+      };
+
+      const nextDesc = activeIdx < LEARNING_UNITS.length - 1
+        ? `ผ่านไปทำแบบทดสอบก่อนเรียน ${LEARNING_UNITS[activeIdx + 1].num}`
+        : 'ปลดล็อกเกมจำลองการบินอย่างอิสระ';
+
+      if (pageState.isLastPage) {
+        const footerCta = document.createElement('div');
+        footerCta.className = 'course-lesson-footer-cta';
+        footerCta.innerHTML = `
+          <div>
+            <h4>✅ อ่านครบทั้ง ${pageState.totalPages} หน้าของ${unit.num}แล้ว!</h4>
+            <p>ขั้นต่อไปคือทำแบบทดสอบหลังเรียน ${unit.num} (10 ข้อ สไตล์ Kahoot) — ต้องทำได้อย่างน้อย <b>${passScore} / 10 คะแนน</b> จึงจะ${nextDesc}ได้</p>
+          </div>
+          <button type="button" class="btn-header-action primary" id="btn-course-start-post">
+            📝 ไปทำแบบทดสอบหลังเรียน ${unit.num} (10 ข้อ) →
+          </button>
+        `;
+        bodyEl.appendChild(footerCta);
+        footerCta.querySelector('#btn-course-start-post').addEventListener('click', startPostTest);
+      } else if (uProg.lessonDone) {
+        const quickReturn = document.createElement('div');
+        quickReturn.className = 'course-lesson-quick-post';
+        quickReturn.innerHTML = `
+          <span>ทบทวนครบจุดที่ต้องการแล้วใช่ไหม? สามารถกลับไปทำแบบทดสอบหลังเรียนได้ทันที</span>
+          <button type="button" class="btn-header-action" id="btn-course-start-post">📝 กลับไปสอบหลังเรียน ${unit.num} →</button>
+        `;
+        bodyEl.appendChild(quickReturn);
+        quickReturn.querySelector('#btn-course-start-post').addEventListener('click', startPostTest);
+      }
       return;
     }
 
@@ -2832,6 +3085,7 @@ class DroneApp {
     const goToLessonFromPre = () => {
       this.clearKahootTimer();
       this.courseProgress.currentStage = 'lesson';
+      this.lessonPageMap[unit.id] = 0;
       this.courseQuizAnswers = {};
       this.courseQuizSubmitted = false;
       this.courseQuizIndex = 0;
@@ -3063,7 +3317,11 @@ class DroneApp {
       const passedMark = this.courseProgress?.units?.[u.id]?.postPassed ? ' ✓' : '';
       btn.innerHTML = `<b>${u.num}${passedMark}</b> <span>${u.title}</span>`;
       btn.addEventListener('click', () => {
+        if (this.activeUnitId !== u.id) {
+          this.lessonPageMap[u.id] = 0;
+        }
         this.activeUnitId = u.id;
+        this.scrollLessonContainerTop();
         this.renderLessonsScreen();
         document.querySelectorAll('.nav-tab-btn').forEach(nb => {
           if (nb.id === 'btn-nav-thai-law') nb.classList.toggle('active', this.activeUnitId === 'unit5');
@@ -3073,8 +3331,33 @@ class DroneApp {
       tabsEl.appendChild(btn);
     });
 
-    const unit = LEARNING_UNITS.find(u => u.id === this.activeUnitId) || LEARNING_UNITS[0];
-    this.renderUnitContentInto(bodyEl, unit, partsRowsEl);
+    const unitIdx = Math.max(0, LEARNING_UNITS.findIndex(u => u.id === this.activeUnitId));
+    const unit = LEARNING_UNITS[unitIdx] || LEARNING_UNITS[0];
+    const nextUnit = unitIdx < LEARNING_UNITS.length - 1 ? LEARNING_UNITS[unitIdx + 1] : null;
+    this.renderUnitContentInto(bodyEl, unit, partsRowsEl, {
+      isCourseMode: false,
+      onPageChange: () => {
+        this.scrollLessonContainerTop();
+        this.renderLessonsScreen();
+      },
+      finalNextLabel: nextUnit
+        ? `ไปบทเรียนถัดไป (${nextUnit.num}) →`
+        : '📝 ไปหน้าแบบทดสอบ Kahoot →',
+      onFinalNext: () => {
+        if (nextUnit) {
+          this.activeUnitId = nextUnit.id;
+          this.lessonPageMap[nextUnit.id] = 0;
+          this.scrollLessonContainerTop();
+          this.renderLessonsScreen();
+          document.querySelectorAll('.nav-tab-btn').forEach(nb => {
+            if (nb.id === 'btn-nav-thai-law') nb.classList.toggle('active', this.activeUnitId === 'unit5');
+            else if (nb.dataset.screen === 'lessons') nb.classList.toggle('active', this.activeUnitId !== 'unit5');
+          });
+        } else {
+          this.showScreen('quiz');
+        }
+      }
+    });
   }
 
   renderQuizScreen() {
