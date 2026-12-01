@@ -2876,6 +2876,8 @@ class DroneApp {
       ? this.courseReviewUnitIdx
       : Math.max(0, Math.min(LEARNING_UNITS.length - 1, this.courseProgress.currentUnitIndex || 0));
     const unit = LEARNING_UNITS[activeIdx];
+    const courseSecEl = document.getElementById('screen-course');
+    if (courseSecEl && unit) courseSecEl.dataset.unitTheme = unit.id;
     const uProg = this.courseProgress.units[unit.id];
     const stage = showingPassReview ? 'post' : (this.courseProgress.currentStage || 'pre');
 
@@ -3333,6 +3335,8 @@ class DroneApp {
 
     const unitIdx = Math.max(0, LEARNING_UNITS.findIndex(u => u.id === this.activeUnitId));
     const unit = LEARNING_UNITS[unitIdx] || LEARNING_UNITS[0];
+    const lessonsSecEl = document.getElementById('screen-lessons');
+    if (lessonsSecEl && unit) lessonsSecEl.dataset.unitTheme = unit.id;
     const nextUnit = unitIdx < LEARNING_UNITS.length - 1 ? LEARNING_UNITS[unitIdx + 1] : null;
     this.renderUnitContentInto(bodyEl, unit, partsRowsEl, {
       isCourseMode: false,
@@ -3362,6 +3366,8 @@ class DroneApp {
 
   renderQuizScreen() {
     if (typeof QUIZ_QUESTIONS === 'undefined' || typeof UNIT_QUIZ_QUESTIONS === 'undefined') return;
+    const quizSecEl = document.getElementById('screen-quiz');
+    if (quizSecEl) quizSecEl.dataset.unitTheme = this.quizSelectedUnitId || 'unit1';
     const passScore = typeof QUIZ_PASS_SCORE !== 'undefined' ? QUIZ_PASS_SCORE : 7;
 
     const btnPre = document.getElementById('btn-quiz-pre');

@@ -2776,8 +2776,192 @@ button {
 #screen-course,
 #screen-lessons,
 #screen-quiz {
+  position: relative;
   background: var(--study-bg);
   color: var(--study-body);
+  --unit-bg-image: url('../assets/illustrations/u1_era4_ai_rtk.jpg');
+}
+
+#screen-course[data-unit-theme="unit1"],
+#screen-lessons[data-unit-theme="unit1"],
+#screen-quiz[data-unit-theme="unit1"] {
+  --unit-bg-image: url('../assets/illustrations/u1_era4_ai_rtk.jpg');
+}
+
+#screen-course[data-unit-theme="unit2"],
+#screen-lessons[data-unit-theme="unit2"],
+#screen-quiz[data-unit-theme="unit2"] {
+  --unit-bg-image: url('../assets/photos/real_hybrid_vtol.jpg');
+}
+
+#screen-course[data-unit-theme="unit3"],
+#screen-lessons[data-unit-theme="unit3"],
+#screen-quiz[data-unit-theme="unit3"] {
+  --unit-bg-image: url('../assets/illustrations/u3_exploded_anatomy.png');
+}
+
+#screen-course[data-unit-theme="unit4"],
+#screen-lessons[data-unit-theme="unit4"],
+#screen-quiz[data-unit-theme="unit4"] {
+  --unit-bg-image: url('../assets/illustrations/u4_sensors_radar_lidar.png');
+}
+
+#screen-course[data-unit-theme="unit5"],
+#screen-lessons[data-unit-theme="unit5"],
+#screen-quiz[data-unit-theme="unit5"] {
+  --unit-bg-image: url('../assets/illustrations/u5_airspace_rules.png');
+}
+
+/* Full-viewport per-unit atmospheric wallpaper + soft daylight frosted veil */
+#screen-course::before,
+#screen-lessons::before,
+#screen-quiz::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--unit-bg-image);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(2px) saturate(1.12);
+  transform: scale(1.03);
+  transition: background-image 0.35s ease;
+}
+
+#screen-course::after,
+#screen-lessons::after,
+#screen-quiz::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(241, 246, 252, 0.58) 0%,
+    rgba(244, 248, 253, 0.66) 52%,
+    rgba(239, 245, 252, 0.62) 100%
+  );
+}
+
+#screen-course > *,
+#screen-lessons > *,
+#screen-quiz > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Elevated frosted-glass top header & translucent paper cards over themed unit backdrop */
+#screen-lessons .lessons-top-row,
+#screen-quiz .lessons-top-row {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  border-radius: 16px;
+  padding: 16px 22px;
+  box-shadow: 0 6px 22px rgba(15, 23, 42, 0.08);
+}
+
+#screen-course .course-top-panel,
+#screen-course .unit-section-card,
+#screen-lessons .unit-section-card,
+#screen-course .lesson-page-tabs-wrap,
+#screen-lessons .lesson-page-tabs-wrap,
+#screen-course .lesson-page-nav-footer,
+#screen-lessons .lesson-page-nav-footer,
+#screen-course .lesson-table-card,
+#screen-lessons .lesson-table-card,
+#screen-course .lesson-pillar-card,
+#screen-lessons .lesson-pillar-card,
+#screen-course .drone-type-card,
+#screen-lessons .drone-type-card,
+#screen-course .part-overview-card,
+#screen-lessons .part-overview-card,
+#screen-course .lesson-timeline-card,
+#screen-lessons .lesson-timeline-card,
+#screen-course .law-rule-card,
+#screen-lessons .law-rule-card,
+#screen-course .law-penalty-card,
+#screen-lessons .law-penalty-card,
+#screen-course .led-legend-card,
+#screen-lessons .led-legend-card,
+#screen-course .kahoot-hud-bar,
+#screen-quiz .kahoot-hud-bar,
+#screen-course .kahoot-question-stage,
+#screen-quiz .kahoot-question-stage,
+#screen-course .kahoot-nav-bar,
+#screen-quiz .kahoot-nav-bar {
+  background: rgba(255, 255, 255, 0.93);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* Unit Banner with soft right-side themed unit photo peek */
+#screen-course .unit-banner,
+#screen-lessons .unit-banner {
+  position: relative;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+#screen-course .unit-banner::before,
+#screen-lessons .unit-banner::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 44%;
+  pointer-events: none;
+  background-image: var(--unit-bg-image);
+  background-size: cover;
+  background-position: center;
+  opacity: 0.24;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.45) 45%, #000000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.45) 45%, #000000 100%);
+}
+
+#screen-course .unit-banner > *,
+#screen-lessons .unit-banner > * {
+  position: relative;
+  z-index: 1;
+}
+
+#screen-course .led-subsection-heading,
+#screen-lessons .led-subsection-heading,
+#screen-course .law-penalty-heading,
+#screen-lessons .law-penalty-heading {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 6px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+#screen-course .lesson-block-intro,
+#screen-lessons .lesson-block-intro {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(6px);
+  padding: 8px 14px;
+  border-radius: 10px;
+  align-self: flex-start;
+}
+
+#screen-course .kahoot-kbd-tip,
+#screen-quiz .kahoot-kbd-tip {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(6px);
+  padding: 6px 14px;
+  border-radius: 999px;
+  align-self: center;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
 }
 
 #screen-lessons .section-title-box h2,
