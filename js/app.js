@@ -29,7 +29,10 @@ class DroneApp {
     this.activeUnitId = 'unit1';
     this.lessonPageMap = {};
     this.lessonVisitedMap = {};
-    this.quizMode = 'compare'; // 'compare' | 'pre' | 'post' | 'eval'
+    this._lightboxGallery = [];
+    this._lightboxIndex = 0;
+    this._lightboxZoom = 1;
+    this.quizMode = 'pre'; // 'pre' | 'post' | 'compare' | 'eval'
     this.quizSelectedUnitId = 'unit1';
     this.quizAnswers = {};
     this.quizSubmitted = false;
@@ -105,6 +108,7 @@ class DroneApp {
 
   init() {
     this.bindEvents();
+    this.initImageLightbox();
     this.initPaintStudio();
     this.initHomePreview3D();
     this.initWorkbench3D();
@@ -472,13 +476,13 @@ class DroneApp {
   }
 
   showScreen(screenId) {
-    // HARD GATE: Mandatory 5-unit guided course must be passed before accessing ANY game mode!
-    // Before passing all 5 units, allow ONLY the centered Welcome Landing ('home') and the Mandatory Course ('course').
-    // Exception: Direct /Simulator URL (?mode=simulator) unlocks Free-Play immediately without modifying student localStorage.
+    // Allow direct immediate access to Home, Lessons (all 5 units!), Quiz, and Course at ALL times.
+    // Only 3D Game modes (Assembly, Readiness, Missions, Simulator) require completing 5 units or using /Simulator.
     const isCourseLocked = !this.isFreePlayUnlocked();
-    if (isCourseLocked && screenId !== 'course' && screenId !== 'home') {
-      this.showStageToast('🔒 กรุณาเรียนและสอบหลังเรียนผ่านครบทั้ง 5 หน่วย (≥ 7/10) ก่อนเข้าสู่เกม');
-      screenId = 'course';
+    const isGameModeScreen = ['assembly', 'readiness', 'missions', 'simulator'].includes(screenId);
+    if (isCourseLocked && isGameModeScreen) {
+      this.showStageToast('🔒 ทำแบบทดสอบหลังเรียนครบทั้ง 5 หน่วยเพื่อปลดล็อกโหมดจำลองบิน หรือเข้าผ่าน /Simulator');
+      screenId = 'lessons';
     }
 
     const stats = calculateDroneStats(this.assembly);
@@ -490,11 +494,12 @@ class DroneApp {
 
     this.currentScreen = screenId;
 
-    // Toggle header visibility & locked state (Hide top nav bar on Home & ALL Simulator flights for clean 100vh HUD!)
+    // Toggle header visibility & clean locked-game nav tabs (lessons & quiz tabs remain ALWAYS accessible!)
     const header = document.getElementById('main-app-header');
     const isSimulator = screenId === 'simulator';
     if (header) {
-      header.classList.toggle('course-locked', isCourseLocked);
+      header.classList.toggle('course-locked', isCourseLocked && screenId === 'course');
+      header.classList.toggle('game-tabs-locked', isCourseLocked);
       header.classList.toggle('home-hidden', screenId === 'home' || (!isCourseLocked && isSimulator));
     }
 
@@ -506,13 +511,7 @@ class DroneApp {
 
     document.querySelectorAll('.screen-view').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('.nav-tab-btn').forEach(btn => {
-      if (btn.id === 'btn-nav-thai-law') {
-        btn.classList.toggle('active', screenId === 'lessons' && this.activeUnitId === 'unit5');
-      } else if (btn.dataset.screen === 'lessons') {
-        btn.classList.toggle('active', screenId === 'lessons' && this.activeUnitId !== 'unit5');
-      } else {
-        btn.classList.toggle('active', btn.dataset.screen === screenId);
-      }
+      btn.classList.toggle('active', btn.dataset.screen === screenId);
     });
 
     // Highlight Free Flight shortcut button only when in Free Flight
@@ -576,7 +575,21 @@ class DroneApp {
 
     const btnStartLearning = document.getElementById('btn-home-start-learning');
     if (btnStartLearning) {
-      btnStartLearning.addEventListener('click', () => this.showScreen('course'));
+      btnStartLearning.addEventListener('click', () => {
+        this.scrollLessonContainerTop();
+        this.showScreen('lessons');
+      });
+    }
+    const btnStartQuiz = document.getElementById('btn-home-start-quiz');
+    if (btnStartQuiz) {
+      btnStartQuiz.addEventListener('click', () => {
+        this.clearKahootTimer();
+        this.quizMode = 'pre';
+        this.quizAnswers = {};
+        this.quizSubmitted = false;
+        this.unlockedQuizIndex = 0;
+        this.showScreen('quiz');
+      });
     }
 
     document.getElementById('btn-home-assembly').addEventListener('click', () => this.showScreen('assembly'));
@@ -586,15 +599,8 @@ class DroneApp {
     const btnHomeLaw = document.getElementById('btn-home-thai-law');
     if (btnHomeLaw) {
       btnHomeLaw.addEventListener('click', () => {
-        if (!this.isFreePlayUnlocked()) return;
         this.activeUnitId = 'unit5';
-        this.showScreen('lessons');
-      });
-    }
-    const btnNavLaw = document.getElementById('btn-nav-thai-law');
-    if (btnNavLaw) {
-      btnNavLaw.addEventListener('click', () => {
-        this.activeUnitId = 'unit5';
+        this.lessonPageMap.unit5 = 0;
         this.showScreen('lessons');
       });
     }
@@ -1878,10 +1884,6 @@ class DroneApp {
           ${rightActionHtml}
         </div>
       </div>
-
-      <div class="kahoot-kbd-tip">
-        เคล็ดลับ: กดปุ่มตัวเลข <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> เพื่อเลือกคำตอบ ก–ง และ <kbd>←</kbd> <kbd>→</kbd> เพื่อเปลี่ยนข้อได้ทันที
-      </div>
     `;
 
     // Wire 4 Kahoot color tiles (manual navigation only — NEVER auto-advance until user clicks "ข้อถัดไป →")
@@ -2096,8 +2098,8 @@ class DroneApp {
     const freePill = document.getElementById('home-free-pill');
     if (freePill) {
       freePill.innerText = isLocked
-        ? 'หลักสูตรบังคับ 5 หน่วย'
-        : (isDirectBypass ? 'โหมด Simulator · เล่นอิสระ' : 'เล่นฟรี · ไม่ต้องติดตั้ง');
+        ? 'บทเรียน 5 หน่วย'
+        : (isDirectBypass ? 'โหมด Simulator · เล่นอิสระ' : 'ปลดล็อกทุกโหมดแล้ว');
     }
     const modeLabel = document.getElementById('home-mode-label');
     if (modeLabel) {
@@ -2107,11 +2109,11 @@ class DroneApp {
     }
     const lessonsTag = document.getElementById('home-lessons-tag');
     if (lessonsTag) {
-      lessonsTag.innerText = isDirectBypass ? '🔓 เปิดดูเนื้อหาได้ทันที' : '✓ ผ่านครบ 5 หน่วย';
+      lessonsTag.innerText = isDirectBypass ? '🔓 เปิดอ่านได้ทันที' : '✓ ผ่านครบ 5 หน่วย';
     }
     const btnHomeLaw = document.getElementById('btn-home-thai-law');
     if (btnHomeLaw) {
-      btnHomeLaw.title = isLocked ? '' : 'คลิกเพื่อเปิดบทเรียนกฎหมายโดรนประเทศไทย (หน่วยที่ 5)';
+      btnHomeLaw.title = 'คลิกเพื่อเปิดบทเรียนกฎหมายโดรนประเทศไทย (หน่วยที่ 5)';
     }
     if (isLocked && this.courseProgress) {
       const startLabel = document.getElementById('btn-home-start-label');
@@ -2119,17 +2121,13 @@ class DroneApp {
       const passedCount = (typeof LEARNING_UNITS !== 'undefined')
         ? LEARNING_UNITS.filter(u => this.courseProgress.units[u.id]?.postPassed).length
         : 0;
-      const curIdx = this.courseProgress.currentUnitIdx || 0;
-      const curStage = this.courseProgress.currentStage || 'pre';
-      const isFresh = passedCount === 0 && curIdx === 0 && curStage === 'pre';
-      const stageNames = { pre: 'แบบทดสอบก่อนเรียน (10 ข้อ)', lesson: 'บทเรียน', post: 'แบบทดสอบหลังเรียน (10 ข้อ)' };
       if (startLabel) {
-        startLabel.innerText = isFresh ? 'เริ่มเรียน' : `เริ่มเรียนต่อ (หน่วยที่ ${curIdx + 1})`;
+        startLabel.innerText = '📖 เข้าอ่านบทเรียน';
       }
       if (startNote) {
-        startNote.innerText = isFresh
-          ? 'เข้าสู่แบบทดสอบก่อนเรียน หน่วยที่ 1 (10 ข้อ) · เรียนและสอบผ่าน ≥ 7/10 ครบทั้ง 5 หน่วย เพื่อปลดล็อกโหมดเล่นอิสระ'
-          : `เรียนต่อจากเดิม: หน่วยที่ ${curIdx + 1} · ${stageNames[curStage] || 'แบบทดสอบก่อนเรียน'} (ผ่านแล้ว ${passedCount}/5 หน่วย)`;
+        startNote.innerText = passedCount > 0
+          ? `เลือกอ่านบทเรียนทั้ง 5 หน่วยได้ทันที · ผ่านแบบทดสอบแล้ว ${passedCount}/5 หน่วย`
+          : 'กดเข้าอ่านบทเรียนทั้ง 5 หน่วยได้ทันที และทำแบบทดสอบหลังเรียนเพื่อปลดล็อกโหมดประกอบและจำลองบิน 3 มิติ';
       }
     }
 
@@ -2275,6 +2273,204 @@ class DroneApp {
     });
   }
 
+  // Interactive Image Lightbox + Zoom + Deep-Dive Explanation Modal (Works for ALL images across all 5 units!)
+  initImageLightbox() {
+    const overlay = document.getElementById('modal-image-viewer');
+    if (!overlay || this._lightboxBound) return;
+    this._lightboxBound = true;
+
+    const btnClose = document.getElementById('btn-lightbox-close');
+    const btnPrev = document.getElementById('btn-lightbox-prev');
+    const btnNext = document.getElementById('btn-lightbox-next');
+    const btnIn = document.getElementById('btn-lightbox-zoom-in');
+    const btnOut = document.getElementById('btn-lightbox-zoom-out');
+    const btnReset = document.getElementById('btn-lightbox-zoom-reset');
+    const imgEl = document.getElementById('lightbox-img');
+
+    if (btnClose) btnClose.addEventListener('click', () => this.closeImageLightbox());
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) this.closeImageLightbox();
+    });
+    if (btnPrev) {
+      btnPrev.addEventListener('click', () => {
+        if (this._lightboxIndex > 0) {
+          this._lightboxIndex--;
+          this._lightboxZoom = 1;
+          this.playUiTone(540, 0.045, 'triangle', 0.035);
+          this.renderImageLightbox();
+        }
+      });
+    }
+    if (btnNext) {
+      btnNext.addEventListener('click', () => {
+        if (this._lightboxIndex < this._lightboxGallery.length - 1) {
+          this._lightboxIndex++;
+          this._lightboxZoom = 1;
+          this.playUiTone(640, 0.045, 'triangle', 0.035);
+          this.renderImageLightbox();
+        }
+      });
+    }
+    if (btnIn) btnIn.addEventListener('click', () => this.setLightboxZoom(this._lightboxZoom + 0.25));
+    if (btnOut) btnOut.addEventListener('click', () => this.setLightboxZoom(this._lightboxZoom - 0.25));
+    if (btnReset) btnReset.addEventListener('click', () => this.setLightboxZoom(1));
+    if (imgEl) {
+      imgEl.addEventListener('click', () => {
+        this.setLightboxZoom(this._lightboxZoom > 1.05 ? 1 : 1.75);
+      });
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (!overlay.classList.contains('active')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeImageLightbox();
+      } else if (e.key === 'ArrowLeft' && this._lightboxIndex > 0) {
+        e.preventDefault();
+        this._lightboxIndex--;
+        this._lightboxZoom = 1;
+        this.renderImageLightbox();
+      } else if (e.key === 'ArrowRight' && this._lightboxIndex < this._lightboxGallery.length - 1) {
+        e.preventDefault();
+        this._lightboxIndex++;
+        this._lightboxZoom = 1;
+        this.renderImageLightbox();
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        this.setLightboxZoom(this._lightboxZoom + 0.25);
+      } else if (e.key === '-') {
+        e.preventDefault();
+        this.setLightboxZoom(this._lightboxZoom - 0.25);
+      }
+    });
+  }
+
+  openImageLightbox(gallery, startIdx = 0) {
+    if (!Array.isArray(gallery) || !gallery.length) return;
+    this._lightboxGallery = gallery;
+    this._lightboxIndex = Math.max(0, Math.min(gallery.length - 1, startIdx));
+    this._lightboxZoom = 1;
+    const overlay = document.getElementById('modal-image-viewer');
+    if (overlay) overlay.classList.add('active');
+    this.playUiTone(660, 0.05, 'triangle', 0.04);
+    this.renderImageLightbox();
+  }
+
+  closeImageLightbox() {
+    const overlay = document.getElementById('modal-image-viewer');
+    if (overlay) overlay.classList.remove('active');
+    this._lightboxZoom = 1;
+  }
+
+  setLightboxZoom(zoomVal) {
+    const clamped = Math.max(1, Math.min(2.5, Math.round(zoomVal * 100) / 100));
+    this._lightboxZoom = clamped;
+    const viewport = document.getElementById('lightbox-img-viewport');
+    const imgEl = document.getElementById('lightbox-img');
+    const pctBtn = document.getElementById('btn-lightbox-zoom-reset');
+    const hintEl = document.getElementById('lightbox-stage-hint');
+    if (pctBtn) pctBtn.innerText = `${Math.round(clamped * 100)}%`;
+    if (viewport && imgEl) {
+      const isZoomed = clamped > 1.01;
+      viewport.classList.toggle('is-zoomed', isZoomed);
+      imgEl.style.width = isZoomed ? `${Math.round(clamped * 100)}%` : '';
+    }
+    if (hintEl) {
+      hintEl.innerText = clamped > 1.01
+        ? `กำลังซูม ${Math.round(clamped * 100)}% · เลื่อนดูรายละเอียดหรือคลิกที่รูปเพื่อคืนขนาด 100%`
+        : 'คลิกที่รูปหรือกดปุ่ม + เพื่อขยายดูรายละเอียด';
+    }
+  }
+
+  renderImageLightbox() {
+    const item = this._lightboxGallery[this._lightboxIndex];
+    if (!item) return;
+
+    const unitBadge = document.getElementById('lightbox-unit-badge');
+    const counter = document.getElementById('lightbox-counter');
+    const imgEl = document.getElementById('lightbox-img');
+    const badgeEl = document.getElementById('lightbox-img-badge');
+    const titleEl = document.getElementById('lightbox-title');
+    const captionEl = document.getElementById('lightbox-caption');
+    const deepEl = document.getElementById('lightbox-deep-box');
+    const legendsEl = document.getElementById('lightbox-legends-box');
+    const creditEl = document.getElementById('lightbox-credit');
+    const prevBtn = document.getElementById('btn-lightbox-prev');
+    const nextBtn = document.getElementById('btn-lightbox-next');
+    const infoPanel = document.getElementById('lightbox-info-panel');
+
+    if (unitBadge) unitBadge.innerText = item.unitLabel || 'บทเรียนโดรน';
+    if (counter) counter.innerText = `รูปที่ ${this._lightboxIndex + 1} / ${this._lightboxGallery.length} ในหน้านี้`;
+    if (imgEl) {
+      imgEl.src = item.src;
+      imgEl.alt = item.title || '';
+    }
+    if (badgeEl) {
+      badgeEl.innerText = item.badge || 'ภาพประกอบบทเรียน';
+      badgeEl.style.display = item.badge ? 'inline-flex' : 'none';
+    }
+    if (titleEl) titleEl.innerText = item.title || '';
+    if (captionEl) {
+      captionEl.innerText = item.caption || '';
+      captionEl.style.display = item.caption ? 'block' : 'none';
+    }
+
+    // Expanded tailored educational explanation from LESSON_IMAGE_DEEP_DIVES
+    const deepData = (typeof LESSON_IMAGE_DEEP_DIVES !== 'undefined' && LESSON_IMAGE_DEEP_DIVES[item.src])
+      ? LESSON_IMAGE_DEEP_DIVES[item.src]
+      : null;
+    if (deepEl) {
+      let html = '';
+      if (deepData) {
+        html += `<h4 class="lightbox-deep-heading">📖 คำอธิบายเจาะลึกเพิ่มเติม</h4>`;
+        if (deepData.overview) {
+          html += `<p class="lightbox-deep-overview">${deepData.overview}</p>`;
+        }
+        if (Array.isArray(deepData.keyPoints) && deepData.keyPoints.length > 0) {
+          html += `
+            <h4 class="lightbox-deep-heading">🔍 จุดสังเกตและรายละเอียดสำคัญ</h4>
+            <ul class="lightbox-deep-points">${deepData.keyPoints.map(pt => `<li>${pt}</li>`).join('')}</ul>
+          `;
+        }
+        if (deepData.tip) {
+          html += `<div class="lightbox-deep-tip">💡 ${deepData.tip}</div>`;
+        }
+      } else if (item.extraDetails && item.extraDetails.length > 0) {
+        html += `<ul class="lightbox-deep-points">${item.extraDetails.map(d => `<li>${d}</li>`).join('')}</ul>`;
+      }
+      deepEl.innerHTML = html;
+    }
+
+    if (legendsEl) {
+      if (Array.isArray(item.legends) && item.legends.length > 0) {
+        legendsEl.innerHTML = `
+          <h4 class="lightbox-deep-heading">🎨 สัญลักษณ์สีในภาพ</h4>
+          <div class="lesson-fig-legends">${item.legends.map(l => `
+            <span class="lesson-fig-legend-item">
+              <i style="background:${l.color};"></i>
+              <span>${l.text}</span>
+            </span>
+          `).join('')}</div>
+        `;
+        legendsEl.style.display = 'flex';
+      } else {
+        legendsEl.innerHTML = '';
+        legendsEl.style.display = 'none';
+      }
+    }
+
+    if (creditEl) {
+      creditEl.innerText = item.credit || '';
+      creditEl.style.display = item.credit ? 'block' : 'none';
+    }
+
+    if (prevBtn) prevBtn.disabled = this._lightboxIndex <= 0;
+    if (nextBtn) nextBtn.disabled = this._lightboxIndex >= this._lightboxGallery.length - 1;
+    if (infoPanel) infoPanel.scrollTop = 0;
+
+    this.setLightboxZoom(1);
+  }
+
   // Shared Rich Multi-Page E-Book Unit Content Renderer (used by BOTH Mandatory Course Screen & Unlocked Lessons Screen)
   renderUnitContentInto(bodyEl, unit, partsRowsEl = null, opts = {}) {
     if (partsRowsEl) partsRowsEl.style.display = 'none';
@@ -2297,7 +2493,7 @@ class DroneApp {
       </div>
     `;
 
-    // Multi-Page E-Book Tab Strip + Progress Bar
+    // Multi-Page E-Book Tab Strip + Progress Bar + Compact 1-Line Page Goal (No redundant second title box!)
     if (pages && totalPages > 1) {
       const navWrap = document.createElement('div');
       navWrap.className = 'lesson-page-tabs-wrap';
@@ -2313,11 +2509,15 @@ class DroneApp {
           </button>
         `;
       }).join('');
+      const goalStripHtml = activePage && activePage.goal
+        ? `<div class="lesson-page-goal-strip">🎯 <b>เป้าหมายหน้านี้:</b> ${activePage.goal}</div>`
+        : '';
       navWrap.innerHTML = `
         <div class="lesson-page-progress-track">
           <div class="lesson-page-progress-fill" style="width:${pctProgress}%;"></div>
         </div>
         <div class="lesson-page-tabs-grid">${tabsHtml}</div>
+        ${goalStripHtml}
       `;
       navWrap.querySelectorAll('.lesson-page-tab').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -2331,19 +2531,25 @@ class DroneApp {
       bodyEl.appendChild(navWrap);
     }
 
-    // Active Page Header + Clear 1-Line Learning Goal
-    if (activePage) {
-      const pageHead = document.createElement('div');
-      pageHead.className = 'lesson-page-header';
-      pageHead.innerHTML = `
-        <div class="lesson-page-header-badge">หน้า ${currentPageIdx + 1} จาก ${totalPages}</div>
-        <h4>${activePage.title}</h4>
-        ${activePage.goal ? `<p class="lesson-page-goal">🎯 <b>เป้าหมายหน้านี้:</b> ${activePage.goal}</p>` : ''}
-      `;
-      bodyEl.appendChild(pageHead);
-    }
+    const pageGallery = [];
+    const registerGalleryImage = (entry) => {
+      const idx = pageGallery.length;
+      pageGallery.push({
+        unitLabel: `${unit.num} · หน้า ${currentPageIdx + 1}/${totalPages}`,
+        ...entry
+      });
+      return idx;
+    };
 
     const buildInlineFigureHTML = (fig, isWide = false) => {
+      const gIdx = registerGalleryImage({
+        src: fig.src,
+        badge: fig.badge || '',
+        title: fig.title || '',
+        caption: fig.caption || '',
+        legends: fig.legends || null,
+        credit: fig.credit || ''
+      });
       const legendsHtml = fig.legends
         ? `<div class="lesson-fig-legends">${fig.legends.map(l => `
             <span class="lesson-fig-legend-item">
@@ -2358,9 +2564,10 @@ class DroneApp {
       if (fig.fit === 'contain') classes.push('fit-contain');
       return `
         <figure class="${classes.join(' ')}">
-          <div class="section-fig-media">
+          <div class="section-fig-media zoomable-img-trigger" data-lightbox-idx="${gIdx}" role="button" tabindex="0" title="คลิกเพื่อขยายรูปและอ่านคำอธิบายเพิ่มเติม">
             <img src="${fig.src}" alt="${fig.title}" loading="eager" />
             ${fig.badge ? `<span class="lesson-fig-badge">${fig.badge}</span>` : ''}
+            <span class="img-zoom-cue">🔍 ขยายดู</span>
           </div>
           <figcaption class="section-fig-caption">
             <h5>${fig.title}</h5>
@@ -2424,22 +2631,31 @@ class DroneApp {
         (block.items || []).forEach(item => {
           const card = document.createElement('div');
           card.className = `lesson-timeline-card ${item.image ? 'has-media' : ''}`;
-          card.innerHTML = item.image
-            ? `
-              <div class="timeline-card-media">
+          if (item.image) {
+            const gIdx = registerGalleryImage({
+              src: item.image,
+              badge: item.era,
+              title: item.title,
+              caption: item.desc
+            });
+            card.innerHTML = `
+              <div class="timeline-card-media zoomable-img-trigger" data-lightbox-idx="${gIdx}" role="button" tabindex="0" title="คลิกเพื่อขยายรูปและอ่านประวัติยุคนี้เพิ่มเติม">
                 <img src="${item.image}" alt="${item.title}" loading="eager" />
                 <span class="timeline-era-pill">${item.era}</span>
+                <span class="img-zoom-cue">🔍 ขยายดู</span>
               </div>
               <div class="timeline-card-body">
                 <h4>${item.title}</h4>
                 <p>${item.desc}</p>
               </div>
-            `
-            : `
+            `;
+          } else {
+            card.innerHTML = `
               <span class="timeline-era-pill">${item.era}</span>
               <h4>${item.title}</h4>
               <p>${item.desc}</p>
             `;
+          }
           tlGrid.appendChild(card);
         });
         wrap.appendChild(tlGrid);
@@ -2486,8 +2702,24 @@ class DroneApp {
         (block.items || []).forEach(c => {
           const card = document.createElement('div');
           card.className = 'drone-type-card';
+          let mediaHtml = `<span class="type-tag">${c.tag}</span>`;
+          if (c.image) {
+            const gIdx = registerGalleryImage({
+              src: c.image,
+              badge: c.tag,
+              title: c.name,
+              caption: `จุดเด่น: ${c.pros}`,
+              credit: c.photoCredit || '',
+              extraDetails: [
+                c.altitudeLimit ? `เพดานบินจริง: ${c.altitudeLimit}` : '',
+                `ข้อจำกัด: ${c.cons}`,
+                `การใช้งาน: ${c.useCase}`
+              ].filter(Boolean)
+            });
+            mediaHtml = `<div class="drone-type-visual zoomable-img-trigger" data-lightbox-idx="${gIdx}" role="button" tabindex="0" title="คลิกเพื่อขยายรูปและอ่านรายละเอียดเพิ่มเติม"><img src="${c.image}" alt="${c.name}" loading="eager" /><span class="type-tag">${c.tag}</span><span class="img-zoom-cue">🔍 ขยายดู</span></div>`;
+          }
           card.innerHTML = `
-            ${c.image ? `<div class="drone-type-visual"><img src="${c.image}" alt="${c.name}" loading="eager" /><span class="type-tag">${c.tag}</span></div>` : `<span class="type-tag">${c.tag}</span>`}
+            ${mediaHtml}
             <div class="drone-type-body">
               <h4>${c.name}</h4>
               ${c.altitudeLimit ? `<p><b>เพดานบินจริง:</b> ${c.altitudeLimit}</p>` : ''}
@@ -2551,19 +2783,55 @@ class DroneApp {
         return;
       }
 
+      if (block.type === 'formulaCards') {
+        const wrap = document.createElement('div');
+        wrap.className = 'lesson-formula-section';
+        if (block.heading) wrap.innerHTML += `<h4 class="formula-section-heading">📐 ${block.heading}</h4>`;
+        if (block.intro) wrap.innerHTML += `<p class="formula-section-intro">${block.intro}</p>`;
+        const grid = document.createElement('div');
+        grid.className = `lesson-formula-grid cols-${(block.items || []).length === 2 ? '2' : '1'}`;
+        (block.items || []).forEach(item => {
+          const card = document.createElement('div');
+          card.className = 'lesson-formula-card';
+          const varsHtml = Array.isArray(item.variables) && item.variables.length > 0
+            ? `<div class="formula-vars-box"><div class="formula-vars-label">โดยที่:</div><ul>${item.variables.map(v => `<li>${v}</li>`).join('')}</ul></div>`
+            : '';
+          card.innerHTML = `
+            <div class="formula-card-head">
+              ${item.badge ? `<span class="formula-badge">${item.badge}</span>` : ''}
+              <h5>${item.title}</h5>
+            </div>
+            <div class="formula-equation-box">
+              <div class="formula-equation-line">${item.equation}</div>
+              ${item.equation2 ? `<div class="formula-equation-line secondary">${item.equation2}</div>` : ''}
+            </div>
+            ${varsHtml}
+          `;
+          grid.appendChild(card);
+        });
+        wrap.appendChild(grid);
+        bodyEl.appendChild(wrap);
+        return;
+      }
+
       if (block.type === 'workedExample') {
         const card = document.createElement('div');
         card.className = 'lesson-worked-card';
-        const stepsHtml = (block.steps || []).map(st => `
-          <div class="worked-step-row">
-            <span class="worked-step-pill">${st.step}</span>
-            <div class="worked-step-body">
-              <h5>${st.title}</h5>
-              <div class="worked-formula-line">${st.formula}</div>
-              <div class="worked-result-line">✓ ${st.result}</div>
+        const stepsHtml = (block.steps || []).map(st => {
+          const calcLinesHtml = Array.isArray(st.lines) && st.lines.length > 0
+            ? `<div class="worked-lines-stack">${st.lines.map(ln => `<div class="worked-formula-line">${ln}</div>`).join('')}</div>`
+            : `<div class="worked-formula-line">${st.formula || ''}</div>`;
+          return `
+            <div class="worked-step-row">
+              <span class="worked-step-pill">${st.step}</span>
+              <div class="worked-step-body">
+                <h5>${st.title}</h5>
+                ${calcLinesHtml}
+                <div class="worked-result-line">✓ ${st.result}</div>
+              </div>
             </div>
-          </div>
-        `).join('');
+          `;
+        }).join('');
         card.innerHTML = `
           <h4>🧮 ${block.heading}</h4>
           ${block.intro ? `<p class="worked-intro">${block.intro}</p>` : ''}
@@ -2709,6 +2977,21 @@ class DroneApp {
     if (activePage && Array.isArray(activePage.blocks)) {
       activePage.blocks.forEach(renderBlock);
 
+      // Bind clickable Zoom Lightbox to EVERY rendered image on this page!
+      bodyEl.querySelectorAll('.zoomable-img-trigger[data-lightbox-idx]').forEach(el => {
+        const openIt = () => {
+          const idx = parseInt(el.dataset.lightboxIdx, 10);
+          if (!Number.isNaN(idx)) this.openImageLightbox(pageGallery, idx);
+        };
+        el.addEventListener('click', openIt);
+        el.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openIt();
+          }
+        });
+      });
+
       // Page Key Takeaway Summary Card
       if (Array.isArray(activePage.takeaways) && activePage.takeaways.length > 0) {
         const tkCard = document.createElement('div');
@@ -2736,8 +3019,14 @@ class DroneApp {
         let rightBtnHtml = '';
         if (!isLast) {
           rightBtnHtml = `<button type="button" class="btn-header-action primary" id="btn-lesson-next-page">อ่านต่อหน้า ${currentPageIdx + 2}/${totalPages} →</button>`;
-        } else if (!opts.isCourseMode && typeof opts.onFinalNext === 'function') {
-          rightBtnHtml = `<button type="button" class="btn-header-action primary" id="btn-lesson-final-next">${opts.finalNextLabel || 'ไปหน่วยถัดไป →'}</button>`;
+        } else if (!opts.isCourseMode) {
+          const quizUnitBtn = typeof opts.onQuizThisUnit === 'function'
+            ? `<button type="button" class="btn-header-action" id="btn-lesson-quiz-unit">📝 ทำแบบทดสอบ${unit.num}</button>`
+            : '';
+          const finalNext = typeof opts.onFinalNext === 'function'
+            ? `<button type="button" class="btn-header-action primary" id="btn-lesson-final-next">${opts.finalNextLabel || 'ไปหน่วยถัดไป →'}</button>`
+            : '';
+          rightBtnHtml = `<div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">${quizUnitBtn}${finalNext}</div>`;
         } else {
           rightBtnHtml = `<span class="lesson-completed-pill">✓ อ่านครบทั้ง ${totalPages} หน้าของ${unit.num}แล้ว</span>`;
         }
@@ -2774,6 +3063,13 @@ class DroneApp {
           finalNextBtn.addEventListener('click', () => {
             this.playUiTone(720, 0.06, 'triangle', 0.045);
             opts.onFinalNext();
+          });
+        }
+        const quizUnitBtn = navFooter.querySelector('#btn-lesson-quiz-unit');
+        if (quizUnitBtn && typeof opts.onQuizThisUnit === 'function') {
+          quizUnitBtn.addEventListener('click', () => {
+            this.playUiTone(680, 0.06, 'triangle', 0.045);
+            opts.onQuizThisUnit();
           });
         }
         navFooter.querySelectorAll('.lesson-page-dot').forEach(dot => {
@@ -2881,38 +3177,37 @@ class DroneApp {
     const uProg = this.courseProgress.units[unit.id];
     const stage = showingPassReview ? 'post' : (this.courseProgress.currentStage || 'pre');
 
-    // Update Locked Header Strip
+    // Update Compact Header Strip (No repeated score clutter!)
     if (lockBadge) {
       lockBadge.innerText = this.courseProgress.courseCompleted
-        ? `🔓 ผ่านครบทั้ง 5 หน่วยแล้ว! ปลดล็อกเกมอิสระเรียบร้อย`
-        : `🔒 หลักสูตรบังคับก่อนเข้าเกม · ผ่านแล้ว ${passedCount}/5 หน่วย`;
+        ? '🔓 ปลดล็อกเกมอิสระแล้ว'
+        : `📚 บทเรียน 5 หน่วย · ผ่าน ${passedCount}/5`;
     }
     if (lockStepPill) {
       const stageTh = stage === 'pre'
-        ? 'สอบก่อนเรียน (10 ข้อ)'
+        ? 'ทดสอบก่อนเรียน'
         : stage === 'lesson'
-          ? 'ศึกษาเนื้อหาบทเรียน'
-          : `สอบหลังเรียน (ผ่าน ≥ ${passScore}/10)`;
+          ? 'เนื้อหาบทเรียน'
+          : 'ทดสอบหลังเรียน';
       lockStepPill.innerText = showGrandCelebration
-        ? '🎉 พร้อมเข้าสู่เกมอิสระ!'
+        ? '🎉 พร้อมเล่นเกมอิสระ'
         : `${unit.num} · ${stageTh}`;
     }
 
-    // 1. Render 5-Unit Roadmap Stepper + Final Game Unlock Chip
+    // 1. Render 5-Unit Roadmap Stepper (All 5 units clickable to read immediately!)
     stepperEl.innerHTML = '';
     LEARNING_UNITS.forEach((u, idx) => {
       const p = this.courseProgress.units[u.id] || {};
-      const chip = document.createElement('div');
-      let cls = 'course-step-chip';
-      let statusTxt = '🔒 ล็อก';
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      let cls = 'course-step-chip clickable';
+      let statusTxt = 'เปิดอ่านได้';
       if (p.postPassed && !(showingPassReview && idx === activeIdx)) {
         cls += ' done';
-        statusTxt = `✓ ผ่าน (${p.bestPostScore ?? p.postScore}/10)`;
+        statusTxt = '✓ ผ่านแล้ว';
       } else if (!showGrandCelebration && idx === activeIdx) {
         cls += ' active';
-        statusTxt = stage === 'pre' ? '① สอบก่อนเรียน' : stage === 'lesson' ? '② กำลังเรียน' : '③ สอบหลังเรียน';
-      } else {
-        cls += ' locked';
+        statusTxt = stage === 'pre' ? '① ก่อนเรียน' : stage === 'lesson' ? '② กำลังอ่าน' : '③ หลังเรียน';
       }
       chip.className = cls;
       chip.innerHTML = `
@@ -2920,6 +3215,11 @@ class DroneApp {
         <span class="step-title">${u.shortLabel || u.title}</span>
         <span class="step-status">${statusTxt}</span>
       `;
+      chip.addEventListener('click', () => {
+        this.activeUnitId = u.id;
+        this.lessonPageMap[u.id] = 0;
+        this.showScreen('lessons');
+      });
       stepperEl.appendChild(chip);
     });
 
@@ -2964,22 +3264,22 @@ class DroneApp {
       return;
     }
 
-    // 3. Active Unit Heading & 3-Step Sub-Stepper
+    // 3. Active Unit Heading & Clean 3-Step Sub-Stepper (No redundant score numbers!)
     if (headingEl) headingEl.innerText = `${unit.num}: ${unit.title}`;
     const preDone = uProg.preScore !== null;
     const lessonDone = Boolean(uProg.lessonDone);
     const postDone = Boolean(uProg.postPassed);
     subStepperEl.innerHTML = `
       <span class="course-sub-pill ${stage === 'pre' ? 'active' : (preDone ? 'done' : '')}">
-        ${preDone && stage !== 'pre' ? '✓ ' : ''}① แบบทดสอบก่อนเรียน (10 ข้อ)${preDone ? ` · ${uProg.preScore}/10` : ''}
+        ${preDone && stage !== 'pre' ? '✓ ' : ''}① ทดสอบก่อนเรียน
       </span>
       <span class="course-sub-arrow">→</span>
       <span class="course-sub-pill ${stage === 'lesson' ? 'active' : (lessonDone ? 'done' : '')}">
-        ${lessonDone && stage !== 'lesson' ? '✓ ' : ''}② ศึกษาเนื้อหาบทเรียน
+        ${lessonDone && stage !== 'lesson' ? '✓ ' : ''}② เนื้อหาบทเรียน
       </span>
       <span class="course-sub-arrow">→</span>
       <span class="course-sub-pill ${stage === 'post' ? 'active' : (postDone ? 'done' : '')}">
-        ${postDone ? '✓ ' : ''}③ แบบทดสอบหลังเรียน (ต้องได้ ≥ ${passScore}/10)
+        ${postDone ? '✓ ' : ''}③ ทดสอบหลังเรียน
       </span>
     `;
 
@@ -3127,7 +3427,7 @@ class DroneApp {
         currentIndex: this.courseQuizIndex,
         setIndex: (idx) => { this.courseQuizIndex = idx; },
         unitNum: unit.num,
-        modeLabel: isPre ? 'แบบทดสอบก่อนเรียน' : `แบบทดสอบหลังเรียน (ก่อนเรียน ${uProg.preScore ?? 0}/${total} · ผ่าน ≥ ${passScore}/${total})`,
+        modeLabel: isPre ? 'แบบทดสอบก่อนเรียน' : 'แบบทดสอบหลังเรียน',
         isPostMode: isPost,
         submitButtonId: 'btn-course-submit-quiz',
         submitLabel: isPre ? `🏁 ส่งคำตอบก่อนเรียน ${unit.num} →` : `🏁 ส่งคำตอบหลังเรียน ${unit.num} →`,
@@ -3344,20 +3644,26 @@ class DroneApp {
         this.scrollLessonContainerTop();
         this.renderLessonsScreen();
       },
+      onQuizThisUnit: () => {
+        this.clearKahootTimer();
+        this.quizSelectedUnitId = unit.id;
+        this.quizMode = 'post';
+        this.quizAnswers = {};
+        this.quizSubmitted = false;
+        this.unlockedQuizIndex = 0;
+        this.showScreen('quiz');
+      },
       finalNextLabel: nextUnit
         ? `ไปบทเรียนถัดไป (${nextUnit.num}) →`
-        : '📝 ไปหน้าแบบทดสอบ Kahoot →',
+        : '📊 ดูสรุปผลทั้ง 5 หน่วย →',
       onFinalNext: () => {
         if (nextUnit) {
           this.activeUnitId = nextUnit.id;
           this.lessonPageMap[nextUnit.id] = 0;
           this.scrollLessonContainerTop();
           this.renderLessonsScreen();
-          document.querySelectorAll('.nav-tab-btn').forEach(nb => {
-            if (nb.id === 'btn-nav-thai-law') nb.classList.toggle('active', this.activeUnitId === 'unit5');
-            else if (nb.dataset.screen === 'lessons') nb.classList.toggle('active', this.activeUnitId !== 'unit5');
-          });
         } else {
+          this.quizMode = 'compare';
           this.showScreen('quiz');
         }
       }
@@ -3381,7 +3687,7 @@ class DroneApp {
 
     this.syncAggregateScoresFromCourse();
 
-    // Score Comparison Header Cards (Aggregate across all 5 units = 50 questions)
+    // Score Comparison Header Cards — Show ONLY on 'compare' tab to avoid cluttering the exam screen!
     const compEl = document.getElementById('quiz-compare-panel');
     const preVal = this.savedScores.pre;
     const postVal = this.savedScores.post;
@@ -3393,20 +3699,28 @@ class DroneApp {
       diffText = diff >= 0 ? `+${diff} คะแนน (+${pct}%)` : `${diff} คะแนน (${pct}%)`;
     }
 
-    compEl.innerHTML = `
-      <div class="quiz-score-card">
-        <small>คะแนนก่อนเรียนรวม 5 หน่วย (Pre-test)</small>
-        <strong>${preVal !== null ? `${preVal} / ${totalAll}` : 'ยังไม่ทำ'}</strong>
-      </div>
-      <div class="quiz-score-card">
-        <small>คะแนนหลังเรียนรวม 5 หน่วย (Post-test)</small>
-        <strong>${postVal !== null ? `${postVal} / ${totalAll}` : 'ยังไม่ทำ'}</strong>
-      </div>
-      <div class="quiz-score-card highlight">
-        <small>พัฒนาการเรียนรู้รวม (5 หน่วย)</small>
-        <strong>${diffText}</strong>
-      </div>
-    `;
+    if (compEl) {
+      if (this.quizMode === 'compare') {
+        compEl.style.display = 'grid';
+        compEl.innerHTML = `
+          <div class="quiz-score-card">
+            <small>คะแนนก่อนเรียนรวม 5 หน่วย</small>
+            <strong>${preVal !== null ? `${preVal} / ${totalAll}` : 'ยังไม่ทำ'}</strong>
+          </div>
+          <div class="quiz-score-card">
+            <small>คะแนนหลังเรียนรวม 5 หน่วย</small>
+            <strong>${postVal !== null ? `${postVal} / ${totalAll}` : 'ยังไม่ทำ'}</strong>
+          </div>
+          <div class="quiz-score-card highlight">
+            <small>พัฒนาการเรียนรู้รวม</small>
+            <strong>${diffText}</strong>
+          </div>
+        `;
+      } else {
+        compEl.style.display = 'none';
+        compEl.innerHTML = '';
+      }
+    }
 
     const qBox = document.getElementById('quiz-questions-box');
     qBox.innerHTML = '';
@@ -3575,7 +3889,7 @@ class DroneApp {
         currentIndex: this.unlockedQuizIndex,
         setIndex: (idx) => { this.unlockedQuizIndex = idx; },
         unitNum: activeUnit.num,
-        modeLabel: this.quizMode === 'pre' ? 'ทบทวนแบบทดสอบก่อนเรียน' : 'ทบทวนแบบทดสอบหลังเรียน',
+        modeLabel: this.quizMode === 'pre' ? 'แบบทดสอบก่อนเรียน' : 'แบบทดสอบหลังเรียน',
         isPostMode: this.quizMode === 'post',
         submitButtonId: 'btn-submit-quiz',
         submitLabel: `🏁 ส่งคำตอบ${this.quizMode === 'pre' ? 'ก่อนเรียน' : 'หลังเรียน'} ${activeUnit.num} →`,
@@ -3590,8 +3904,17 @@ class DroneApp {
             if (this.quizMode === 'pre') {
               uProg.preScore = score;
             } else {
+              uProg.attempts = (uProg.attempts || 0) + 1;
               uProg.postScore = score;
               uProg.bestPostScore = Math.max(uProg.bestPostScore ?? -1, score);
+              if (score >= passScore) {
+                uProg.postPassed = true;
+                const allPassed = LEARNING_UNITS.every(u => this.courseProgress.units[u.id]?.postPassed);
+                if (allPassed) {
+                  this.courseProgress.courseCompleted = true;
+                  this.courseProgress.completedAt = new Date().toLocaleString('th-TH');
+                }
+              }
             }
             this.saveCourseProgress();
           }

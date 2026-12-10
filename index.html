@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@500;600;700&family=Sarabun:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=20261201b">
+  <link rel="stylesheet" href="css/style.css?v=20261210a">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -33,26 +33,25 @@
       </div>
     </div>
 
-    <!-- Center Pill Navigation (Hidden until all 5 mandatory units are passed) -->
+    <!-- Center Pill Navigation -->
     <nav class="nav-tabs" id="main-nav-tabs">
-      <button class="nav-tab-btn active" data-screen="assembly">ประกอบ</button>
-      <button class="nav-tab-btn" data-screen="readiness">ตรวจความพร้อม</button>
-      <button class="nav-tab-btn" data-screen="missions">ออกบิน</button>
       <button class="nav-tab-btn" data-screen="lessons">บทเรียน 5 หน่วย</button>
-      <button class="nav-tab-btn" id="btn-nav-thai-law" type="button">⚖️ กฎหมายไทย</button>
       <button class="nav-tab-btn" data-screen="quiz">แบบทดสอบ</button>
+      <button class="nav-tab-btn active game-only-nav" data-screen="assembly">ประกอบ</button>
+      <button class="nav-tab-btn game-only-nav" data-screen="readiness">ตรวจความพร้อม</button>
+      <button class="nav-tab-btn game-only-nav" data-screen="missions">ออกบิน</button>
     </nav>
 
-    <!-- Locked Mandatory Course Status Strip (Shown ONLY before passing all 5 units) -->
+    <!-- Course Status Strip (Compact, shown only on screen-course) -->
     <div class="course-lock-header-bar" id="course-lock-header-bar">
-      <span class="course-lock-badge" id="course-lock-badge">🔒 หลักสูตรบังคับก่อนเข้าเกม · ผ่านแล้ว 0/5 หน่วย</span>
-      <span class="course-lock-step-pill" id="course-lock-step-pill">หน่วยที่ 1 · สอบก่อนเรียน (10 ข้อ)</span>
+      <span class="course-lock-badge" id="course-lock-badge">📚 บทเรียน 5 หน่วย</span>
+      <span class="course-lock-step-pill" id="course-lock-step-pill">หน่วยที่ 1</span>
     </div>
 
     <!-- Right Header Actions -->
     <div class="header-actions" id="main-header-actions">
-      <button class="btn-header-action" id="btn-top-freeflight">✈ บินอิสระ</button>
-      <button class="btn-header-action" id="btn-top-reset">↺ คืนค่าเริ่มต้น</button>
+      <button class="btn-header-action game-only-nav" id="btn-top-freeflight">✈ บินอิสระ</button>
+      <button class="btn-header-action game-only-nav" id="btn-top-reset">↺ คืนค่าเริ่มต้น</button>
       <button class="btn-header-action" id="btn-top-home">🏠 หน้าแรก</button>
     </div>
   </header>
@@ -65,11 +64,8 @@
       <div class="course-top-panel">
         <div class="course-title-row">
           <div>
-            <span class="course-kicker">📚 หลักสูตรบังคับก่อนเข้าสู่เกมจำลองการบิน · 5 หน่วยการเรียนรู้</span>
-            <h2 id="course-main-heading">กำลังเริ่มต้นหน่วยที่ 1: ความรู้พื้นฐานเกี่ยวกับอากาศยานไร้คนขับ</h2>
-          </div>
-          <div class="course-pass-rule-pill">
-            เกณฑ์ผ่านต่อหน่วย: <b>≥ 7 / 10 คะแนน</b>
+            <span class="course-kicker">📚 บทเรียนและแบบทดสอบ 5 หน่วยการเรียนรู้</span>
+            <h2 id="course-main-heading">หน่วยที่ 1: ความรู้พื้นฐานเกี่ยวกับอากาศยานไร้คนขับ</h2>
           </div>
         </div>
         <!-- 5-Unit Progress Roadmap -->
@@ -107,11 +103,7 @@
         </div>
         <div class="home-topbar-right">
           <button type="button" class="home-icon-btn" id="btn-home-sound" title="เปิด/ปิดเสียงจำลองการบิน">🔊</button>
-          <div class="home-sys-pill">
-            <span class="home-sys-dot"></span>
-            <span>ระบบ 3D พร้อมใช้งาน</span>
-          </div>
-          <div class="home-free-pill" id="home-free-pill">หลักสูตรบังคับ 5 หน่วย</div>
+          <div class="home-free-pill" id="home-free-pill">บทเรียน 5 หน่วย</div>
         </div>
       </div>
 
@@ -154,19 +146,24 @@
               <span>กสทช. · กพท. (CAAT) · 90 ม. · 9 กม.</span>
             </div>
             <div class="home-stat-card">
-              <strong class="green">Pre/Post 50 ข้อ</strong>
-              <span>5 หน่วย · ผ่าน ≥ 7/10 · CSV</span>
+              <strong class="green">บทเรียน 5 หน่วย</strong>
+              <span>เนื้อหาพร้อมภาพประกอบ + แบบทดสอบ</span>
             </div>
           </div>
 
-          <!-- Single Primary CTA Button (Visible ONLY before completing all 5 mandatory units) -->
+          <!-- Primary CTA Buttons (Direct Access to Read Lessons Immediately!) -->
           <div class="home-start-learning-box" id="home-start-learning-box">
-            <button type="button" class="btn-home-start-learning" id="btn-home-start-learning">
-              <span id="btn-home-start-label">เริ่มเรียน</span>
-              <span class="btn-home-start-arrow" aria-hidden="true">→</span>
-            </button>
+            <div class="home-welcome-cta-row">
+              <button type="button" class="btn-home-start-learning" id="btn-home-start-learning">
+                <span id="btn-home-start-label">📖 เข้าอ่านบทเรียน</span>
+                <span class="btn-home-start-arrow" aria-hidden="true">→</span>
+              </button>
+              <button type="button" class="btn-home-secondary-cta" id="btn-home-start-quiz">
+                📝 ทำแบบทดสอบ
+              </button>
+            </div>
             <p class="home-start-learning-note" id="home-start-learning-note">
-              เข้าสู่แบบทดสอบก่อนเรียน หน่วยที่ 1 (10 ข้อ) · เรียนและสอบผ่าน ≥ 7/10 ครบทั้ง 5 หน่วย เพื่อปลดล็อกโหมดเล่นอิสระ
+              กดเข้าอ่านบทเรียนทั้ง 5 หน่วยได้ทันที และทำแบบทดสอบหลังเรียนครบ 5 หน่วยเพื่อปลดล็อกโหมดประกอบและจำลองบิน 3 มิติ
             </p>
           </div>
         </div>
@@ -711,10 +708,9 @@
     <div class="lessons-screen">
       <div class="lessons-top-row">
         <div class="section-title-box">
-          <h2>บทเรียนอากาศยานไร้คนขับ (5 หน่วยการเรียนรู้ · เน้นกฎหมายไทย)</h2>
-          <p>ครอบคลุมพื้นฐาน ประเภทโดรน 4 แบบ ส่วนประกอบ 12 ชิ้น หลักการบิน/เซนเซอร์/ไฟ LED และกฎหมายโดรนไทย (กสทช. &amp; กพท. / CAAT)</p>
+          <h2>บทเรียนอากาศยานไร้คนขับ (5 หน่วยการเรียนรู้)</h2>
+          <p>เลือกหน่วยที่ต้องการอ่านได้ทันที — หน่วยละ 3 หน้าพร้อมภาพประกอบและสูตรคำนวณ</p>
         </div>
-        <button class="btn-header-action primary" id="btn-lessons-go-quiz">📊 ดูผลสอบ &amp; ทำแบบทดสอบ →</button>
       </div>
 
       <div class="unit-tabs-bar" id="learning-unit-tabs"></div>
@@ -732,18 +728,18 @@
     <div class="quiz-screen">
       <div class="lessons-top-row">
         <div class="section-title-box">
-          <h2>ผลคะแนนและแบบทดสอบ 5 หน่วย (Pre-test / Post-test · 50 ข้อ)</h2>
-          <p>สรุปคะแนนก่อนเรียน–หลังเรียนรายหน่วย (หน่วยละ 10 ข้อ · เกณฑ์ผ่าน ≥ 7/10) พร้อมแบบประเมิน 0–5 และส่งออก CSV</p>
+          <h2>แบบทดสอบและสรุปผล 5 หน่วย</h2>
+          <p>เลือกทำแบบทดสอบก่อนเรียน–หลังเรียนรายหน่วย หรือดูสรุปคะแนนและแบบประเมิน</p>
         </div>
         <div class="quiz-mode-switch">
-          <button class="btn-header-action primary" id="btn-quiz-compare">📊 สรุปผล 5 หน่วย</button>
-          <button class="btn-header-action" id="btn-quiz-pre">📝 ทดสอบก่อนเรียนรายหน่วย</button>
-          <button class="btn-header-action" id="btn-quiz-post">✅ ทดสอบหลังเรียนรายหน่วย</button>
-          <button class="btn-header-action" id="btn-quiz-eval">⭐ แบบประเมิน (0–5)</button>
+          <button class="btn-header-action primary" id="btn-quiz-pre">📝 ก่อนเรียน</button>
+          <button class="btn-header-action" id="btn-quiz-post">✅ หลังเรียน</button>
+          <button class="btn-header-action" id="btn-quiz-compare">📊 สรุปผล</button>
+          <button class="btn-header-action" id="btn-quiz-eval">⭐ แบบประเมิน</button>
         </div>
       </div>
 
-      <!-- Score Comparison Dashboard -->
+      <!-- Score Comparison Dashboard (Shown ONLY in Compare mode) -->
       <div class="quiz-compare-panel" id="quiz-compare-panel"></div>
 
       <!-- Active Quiz Questions Container -->
@@ -805,10 +801,48 @@
     </div>
   </div>
 
+  <!-- ========================================================
+       INTERACTIVE IMAGE LIGHTBOX & DEEP-DIVE EXPLANATION MODAL
+       ======================================================== -->
+  <div class="image-lightbox-overlay" id="modal-image-viewer" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+    <div class="image-lightbox-shell">
+      <div class="lightbox-topbar">
+        <div class="lightbox-meta-left">
+          <span class="lightbox-unit-badge" id="lightbox-unit-badge">หน่วยที่ 1</span>
+          <span class="lightbox-counter" id="lightbox-counter">รูปที่ 1 / 1</span>
+        </div>
+        <div class="lightbox-zoom-controls">
+          <button type="button" class="lightbox-ctrl-btn" id="btn-lightbox-zoom-out" title="ย่อภาพ (−)">−</button>
+          <button type="button" class="lightbox-ctrl-btn zoom-pct" id="btn-lightbox-zoom-reset" title="คืนขนาดพอดีจอ">100%</button>
+          <button type="button" class="lightbox-ctrl-btn" id="btn-lightbox-zoom-in" title="ขยายภาพ (+)">+</button>
+          <button type="button" class="lightbox-close-btn" id="btn-lightbox-close" title="ปิดหน้าต่าง (Esc)">✕ ปิด</button>
+        </div>
+      </div>
+      <div class="lightbox-main-grid">
+        <div class="lightbox-stage-wrap" id="lightbox-stage-wrap">
+          <button type="button" class="lightbox-nav-arrow prev" id="btn-lightbox-prev" title="รูปก่อนหน้า (←)">‹</button>
+          <div class="lightbox-img-viewport" id="lightbox-img-viewport">
+            <img id="lightbox-img" src="" alt="" />
+          </div>
+          <button type="button" class="lightbox-nav-arrow next" id="btn-lightbox-next" title="รูปถัดไป (→)">›</button>
+          <span class="lightbox-stage-hint" id="lightbox-stage-hint">คลิกที่รูปเพื่อสลับซูมเข้า–ออก</span>
+        </div>
+        <aside class="lightbox-info-panel" id="lightbox-info-panel">
+          <span class="lightbox-img-badge" id="lightbox-img-badge"></span>
+          <h3 class="lightbox-title" id="lightbox-title"></h3>
+          <p class="lightbox-caption" id="lightbox-caption"></p>
+          <div class="lightbox-deep-box" id="lightbox-deep-box"></div>
+          <div class="lightbox-legends-box" id="lightbox-legends-box"></div>
+          <div class="lightbox-credit" id="lightbox-credit"></div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
   <script src="js/drone-data.js?v=20261126h"></script>
-  <script src="js/learning-data.js?v=20261201b"></script>
+  <script src="js/learning-data.js?v=20261210a"></script>
   <script src="js/drone-model.js?v=20261126h"></script>
   <script src="js/flight-sim.js?v=20261126h"></script>
-  <script src="js/app.js?v=20261201b"></script>
+  <script src="js/app.js?v=20261210a"></script>
 </body>
 </html>
